@@ -188,6 +188,11 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
     private var outgoingAVPlayer: AVPlayer?
     private var outgoingAudioPlayer: AVAudioPlayer?
     private var crossfadeTask: Task<Void, Never>?
+
+    // Remote artwork cache for Lock Screen / Dynamic Island / Apple Watch
+    private var nowPlayingArtworkCache: [URL: UIImage] = [:]
+    private var artworkFetchURL: URL?
+    private var artworkFetchTask: Task<Void, Never>?
     private var isCrossfadeTriggeredForCurrentTrack: Bool = false
     private var incomingFadeMultiplier: Float = 1.0
 
@@ -1083,11 +1088,49 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         ]
 
         if let data = track.artworkData, let uiImage = UIImage(data: data) {
-            let artwork = MPMediaItemArtwork(boundsSize: uiImage.size) { _ in uiImage }
-            info[MPMediaItemPropertyArtwork] = artwork
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: uiImage.size) { _ in uiImage }
+        } else if let url = track.artworkURL {
+            if let cachedImage = nowPlayingArtworkCache[url] {
+                info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cachedImage.size) { _ in cachedImage }
+            } else {
+                if let fallback = UIImage(named: "SurMusicBrand") {
+                    info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: fallback.size) { _ in fallback }
+                }
+                fetchNowPlayingArtworkIfNeeded(for: url)
+            }
+        } else if let fallback = UIImage(named: "SurMusicBrand") {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: fallback.size) { _ in fallback }
         }
 
         center.nowPlayingInfo = info
         center.playbackState = isPlaying ? .playing : .paused
+    }
+
+    private func fetchNowPlayingArtworkIfNeeded(for url: URL) {
+        guard nowPlayingArtworkCache[url] == nil, artworkFetchURL != url else { return }
+        artworkFetchTask?.cancel()
+        artworkFetchURL = url
+        artworkFetchTask = Task { [weak self] in
+            do {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                guard !Task.isCancelled, let image = UIImage(data: data) else { return }
+                await MainActor.run {
+                    guard let self else { return }
+                    self.nowPlayingArtworkCache[url] = image
+                    if self.artworkFetchURL == url {
+                        self.artworkFetchURL = nil
+                    }
+                    if self.currentTrack?.artworkURL == url {
+                        self.updateNowPlayingInfo()
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    if self?.artworkFetchURL == url {
+                        self?.artworkFetchURL = nil
+                    }
+                }
+            }
+        }
     }
 }
