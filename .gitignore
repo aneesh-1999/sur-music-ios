@@ -2,6 +2,8 @@
 DerivedData/
 build/
 *.xcuserdata
+xcuserdata/
+*.xcuserstate
 *.xcscmblueprint
 *.xccheckout
 .build/
@@ -9,3 +11,5 @@ build/
 graphify-out/
 *.ipa
 *.log
+PLAN.md
+AGENTS.md
