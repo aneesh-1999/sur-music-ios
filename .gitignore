@@ -1,0 +1,11 @@
+.DS_Store
+DerivedData/
+build/
+*.xcuserdata
+*.xcscmblueprint
+*.xccheckout
+.build/
+.swiftpm/
+graphify-out/
+*.ipa
+*.log

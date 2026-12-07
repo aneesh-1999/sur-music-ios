@@ -1,0 +1,636 @@
+import SwiftUI
+
+struct HomeView: View {
+    @Bindable var library: MusicLibraryStore
+    @Bindable var player: AudioPlayerEngine
+    var scrollCollapse: ScrollCollapseModel? = nil
+    @State private var preferences = AppPreferences.shared
+
+    @State private var trendingTracks: [Track] = []
+    @State private var quickPicks: [Track] = []
+    @State private var chillTracks: [Track] = []
+    @State private var popHits: [Track] = []
+    @State private var personalizedFeed: LastWaveOnlineService.PersonalizedHomeFeed?
+    @State private var moodTracks: [Track] = []
+    @State private var selectedMood: String?
+    @State private var isLoading = true
+    @State private var isLoadingMood = false
+    @State private var showProfileSheet = false
+
+    private let moods = ["Chill", "Workout", "Focus", "Party", "Romance", "Sleep", "Feel Good"]
+
+    private var greetingTitle: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let base: String
+        switch hour {
+        case 5..<12: base = "Good Morning"
+        case 12..<17: base = "Good Afternoon"
+        case 17..<22: base = "Good Evening"
+        default: base = "Good Night"
+        }
+        let name = preferences.userDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? base : "\(base), \(name)"
+    }
+
+    var body: some View {
+        let isPersonalized = personalizedFeed?.isPersonalized == true
+        let activeQuickPicks = (personalizedFeed?.quickPicks.isEmpty == false)
+            ? (personalizedFeed?.quickPicks ?? quickPicks)
+            : quickPicks
+        let spotlightTrack = personalizedFeed?.topPicksForYou.first
+            ?? activeQuickPicks.first
+            ?? trendingTracks.first
+
+        ZStack(alignment: .top) {
+            // Subtle Mac / LastWave-inspired ambient Liquid Glass header glow
+            RadialGradient(
+                colors: [Color.surAccent.opacity(0.22), .clear],
+                center: .topLeading,
+                startRadius: 10,
+                endRadius: 360
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                // Pinned Header + Search Bar above ScrollView so taps never compete with scrolling
+                VStack(spacing: 10) {
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Home")
+                                .font(.largeTitle.weight(.bold))
+                            Text(greetingTitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Button {
+                            Haptics.light()
+                            showProfileSheet = true
+                        } label: {
+                            UserAvatarCircleView(avatarData: preferences.userAvatarData, size: 40)
+                                .liquidGlassCircle()
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.9))
+                    }
+
+                    // Prominent Liquid Glass Search Bar right on Home
+                    NavigationLink {
+                        SearchView(library: library, player: player)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Text("Search songs, artists, albums, lyrics...")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "mic.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Color.surAccent)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .liquidGlassCapsule()
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.98))
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
+
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        NonLazyScrollSensor(coordinateSpaceName: "homeScroll", model: scrollCollapse)
+
+                        LazyVStack(alignment: .leading, spacing: 24) {
+                            // 1. Mood Filter Chips
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(moods, id: \.self) { mood in
+                                        let active = selectedMood == mood
+                                        Button {
+                                            Haptics.selection()
+                                            if active {
+                                                selectedMood = nil
+                                                moodTracks = []
+                                            } else {
+                                                selectedMood = mood
+                                                Task {
+                                                    isLoadingMood = true
+                                                    moodTracks = await LastWaveOnlineService.shared.fetchMoodTracks(mood: mood)
+                                                    isLoadingMood = false
+                                                }
+                                            }
+                                        } label: {
+                                            Text(mood)
+                                                .font(.subheadline.weight(.semibold))
+                                                .padding(.horizontal, 15)
+                                                .padding(.vertical, 8)
+                                                .background(active ? Color.surAccent : Color.primary.opacity(0.08), in: Capsule())
+                                                .foregroundStyle(active ? .white : .primary)
+                                        }
+                                        .buttonStyle(SurPressScaleButtonStyle())
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                            }
+
+                            // Active Mood Feed
+                            if let mood = selectedMood {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text("\(mood) Mix")
+                                        .font(.title3.weight(.bold))
+                                        .padding(.horizontal, 16)
+
+                                    if isLoadingMood {
+                                        SurMusicLoaderView(title: "Curating \(mood)...", compact: true)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 20)
+                                    } else {
+                                        trackListSection(tracks: Array(moodTracks.prefix(12)))
+                                    }
+                                }
+                            }
+
+                            // 2. Featured / Made For You Spotlight Card (Sur Music macOS Hero)
+                            if let spotlight = spotlightTrack {
+                                let context = personalizedFeed?.topPicksForYou.isEmpty == false
+                                    ? (personalizedFeed?.topPicksForYou ?? activeQuickPicks)
+                                    : (activeQuickPicks.isEmpty ? trendingTracks : activeQuickPicks)
+                                spotlightHeroCard(
+                                    track: spotlight,
+                                    context: context,
+                                    badge: isPersonalized ? "MADE FOR YOU" : "LISTEN NOW",
+                                    subtitleNote: isPersonalized && !(personalizedFeed?.primarySeedLabel.isEmpty ?? true)
+                                        ? "Based on \(personalizedFeed?.primarySeedLabel ?? "")"
+                                        : nil
+                                )
+                                .padding(.horizontal, 16)
+                            }
+
+                            // 3. Jump Back In
+                            if !library.recentlyPlayed.isEmpty {
+                                artworkShelf(title: "Jump Back In", subtitle: "Pick up where you left off", tracks: Array(library.recentlyPlayed.prefix(10)), size: 136)
+                            }
+
+                            // 4. Artists You Follow
+                            if !library.followedArtists.isEmpty {
+                                artistShelf(title: "Artists You Follow", subtitle: "Your favorite creators", artists: library.followedArtists)
+                            }
+
+                            if isLoading {
+                                VStack(spacing: 10) {
+                                    ForEach(0..<5, id: \.self) { _ in
+                                        ShimmerSkeletonRow()
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                            } else {
+                                // 5. Made For You (Personalized Mixes like Sur Music macOS)
+                                if let mixes = personalizedFeed?.mixes, !mixes.isEmpty {
+                                    madeForYouShelf(mixes: mixes)
+                                }
+
+                                // 6. Quick Picks (Personalized or Editorial)
+                                if !activeQuickPicks.isEmpty {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack(alignment: .bottom) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text("Quick Picks")
+                                                    .font(.title3.weight(.bold))
+                                                Text(isPersonalized ? "Personalized from what you listen to" : "Start radio from a song")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                            Button("Play All") {
+                                                Haptics.light()
+                                                player.play(track: activeQuickPicks[0], in: activeQuickPicks)
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .liquidGlassCapsule()
+                                        }
+                                        .padding(.horizontal, 16)
+
+                                        trackListSection(tracks: Array(activeQuickPicks.prefix(6)))
+                                    }
+                                }
+
+                                // 7. Top Picks For You
+                                if let topPicksForYou = personalizedFeed?.topPicksForYou, !topPicksForYou.isEmpty {
+                                    artworkShelf(
+                                        title: "Top Picks for You",
+                                        subtitle: "Curated around your taste",
+                                        tracks: Array(topPicksForYou.prefix(12)),
+                                        size: 146
+                                    )
+                                }
+
+                                // 8. Your Top Artists
+                                if let topArtists = personalizedFeed?.topArtists, !topArtists.isEmpty {
+                                    artistShelf(title: "Your Top Artists", subtitle: "Artists you listen to most", artists: topArtists)
+                                }
+
+                                // 9. Because You Listened To...
+                                if let because = personalizedFeed?.becauseYouListened, !because.isEmpty {
+                                    let seed = personalizedFeed?.primarySeedLabel ?? ""
+                                    artworkShelf(
+                                        title: seed.isEmpty ? "Recommended for You" : "Because You Listened to \(seed)",
+                                        subtitle: "Similar vibes & tracks",
+                                        tracks: Array(because.prefix(12)),
+                                        size: 140
+                                    )
+                                }
+
+                                // 10. More Like Secondary Artist
+                                if let moreLike = personalizedFeed?.moreLikeSecondary, !moreLike.isEmpty {
+                                    let seed2 = personalizedFeed?.secondarySeedLabel ?? ""
+                                    artworkShelf(
+                                        title: seed2.isEmpty ? "More Like Your Favorites" : "More Like \(seed2)",
+                                        subtitle: nil,
+                                        tracks: Array(moreLike.prefix(12)),
+                                        size: 138
+                                    )
+                                }
+
+                                // 11. Global Discovery Shelves
+                                if !trendingTracks.isEmpty {
+                                    artworkShelf(title: "Trending Now", subtitle: "Top charts & viral hits", tracks: Array(trendingTracks.prefix(12)), size: 144)
+                                }
+
+                                if !chillTracks.isEmpty {
+                                    artworkShelf(title: "Chill & Unwind", subtitle: nil, tracks: Array(chillTracks.prefix(12)), size: 138)
+                                }
+
+                                if !popHits.isEmpty {
+                                    artworkShelf(title: "Fresh Picks", subtitle: nil, tracks: Array(popHits.prefix(12)), size: 138)
+                                }
+                            }
+                        }
+                        .padding(.top, 6)
+                        .padding(.bottom, player.currentTrack != nil ? 142 : 76)
+                    }
+                }
+                .trackChromeScroll(coordinateSpaceName: "homeScroll", model: scrollCollapse)
+                .refreshable {
+                    await loadHome()
+                }
+            }
+        }
+        .background(Color.surSurfaceBackground)
+        .toolbar(.hidden, for: .navigationBar)
+        .task {
+            if trendingTracks.isEmpty && quickPicks.isEmpty {
+                await loadHome()
+            }
+        }
+        .sheet(isPresented: $showProfileSheet) {
+            NavigationStack {
+                SettingsView(library: library, player: player, isSheet: true)
+            }
+        }
+    }
+
+    private func spotlightHeroCard(track: Track, context: [Track], badge: String, subtitleNote: String?) -> some View {
+        Button {
+            Haptics.light()
+            player.play(track: track, in: context)
+        } label: {
+            ZStack(alignment: .bottomLeading) {
+                ArtworkView(track: track, cornerRadius: 22)
+                    .frame(height: 174)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                    .blur(radius: 26)
+                    .scaleEffect(1.2)
+                    .overlay(
+                        LinearGradient(
+                            colors: [.black.opacity(0.24), .black.opacity(0.78)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                HStack(spacing: 14) {
+                    ArtworkView(track: track, cornerRadius: 14)
+                        .frame(width: 96, height: 96)
+                        .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(badge)
+                            .font(.caption2.weight(.bold))
+                            .tracking(1.2)
+                            .foregroundStyle(Color.surAccent)
+
+                        Text(track.title)
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+
+                        Text(track.artist)
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.82))
+                            .lineLimit(1)
+
+                        if let subtitleNote {
+                            Text(subtitleNote)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.65))
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Spacer()
+
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 42, height: 42)
+                        .liquidGlassCircle()
+                }
+                .padding(16)
+            }
+            .frame(height: 174)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(.white.opacity(0.2), lineWidth: 0.85)
+            )
+            .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+        }
+        .buttonStyle(SurPressScaleButtonStyle())
+    }
+
+    private func madeForYouShelf(mixes: [LastWaveOnlineService.PersonalizedMix]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Made for You")
+                    .font(.title3.weight(.bold))
+                Text("Personalized mixes updated from your listening")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(mixes) { mix in
+                        Button {
+                            Haptics.light()
+                            if let first = mix.tracks.first {
+                                player.play(track: first, in: mix.tracks)
+                            }
+                        } label: {
+                            ZStack(alignment: .bottomLeading) {
+                                if let cover = mix.tracks.first {
+                                    ArtworkView(track: cover, cornerRadius: 18)
+                                        .frame(width: 172, height: 194)
+                                        .clipped()
+                                } else {
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .fill(Color.surAccent.opacity(0.28))
+                                        .frame(width: 172, height: 194)
+                                }
+
+                                LinearGradient(
+                                    colors: [.clear, .black.opacity(0.45), .black.opacity(0.88)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(mix.tag.uppercased())
+                                        .font(.caption2.weight(.bold))
+                                        .tracking(0.8)
+                                        .foregroundStyle(Color.surAccent)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(.ultraThinMaterial, in: Capsule())
+
+                                    Spacer()
+
+                                    Text(mix.title)
+                                        .font(.headline.weight(.bold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(2)
+
+                                    Text(mix.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.white.opacity(0.76))
+                                        .lineLimit(2)
+                                }
+                                .padding(12)
+                            }
+                            .frame(width: 172, height: 194)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(.white.opacity(0.18), lineWidth: 0.8)
+                            )
+                            .shadow(color: .black.opacity(0.22), radius: 10, y: 5)
+                        }
+                        .buttonStyle(SurPressScaleButtonStyle())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func artistShelf(title: String, subtitle: String?, artists: [LastWaveOnlineService.OnlineArtist]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.title3.weight(.bold))
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 16)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(artists) { artist in
+                        NavigationLink {
+                            ArtistDetailView(artist: artist, library: library, player: player)
+                        } label: {
+                            VStack(spacing: 7) {
+                                ArtworkView(artworkURL: artist.artworkURL, cornerRadius: 44, symbolName: "person.fill")
+                                    .frame(width: 88, height: 88)
+                                    .clipShape(Circle())
+                                    .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+
+                                Text(artist.name)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                            }
+                            .frame(width: 92)
+                        }
+                        .buttonStyle(SurPressScaleButtonStyle())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func artworkShelf(title: String, subtitle: String?, tracks: [Track], size: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.title3.weight(.bold))
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 16)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(tracks) { track in
+                        Button {
+                            Haptics.light()
+                            player.play(track: track, in: tracks)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ArtworkView(track: track, cornerRadius: 14)
+                                    .frame(width: size, height: size)
+                                    .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+                                Text(track.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(track.artist)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(width: size)
+                        }
+                        .buttonStyle(SurPressScaleButtonStyle())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func trackListSection(tracks: [Track]) -> some View {
+        VStack(spacing: 4) {
+            ForEach(tracks) { track in
+                TrackRowView(track: track, library: library, player: player) {
+                    player.play(track: track, in: tracks)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func loadHome() async {
+        isLoading = true
+        async let homeSectionsTask = LastWaveOnlineService.shared.fetchHomeSections()
+        async let personalizedTask = LastWaveOnlineService.shared.fetchPersonalizedHomeFeed(
+            recentTracks: library.recentlyPlayed,
+            favoriteTracks: library.favoriteTracks,
+            recentSearches: library.recentSearches,
+            followedArtists: library.followedArtists
+        )
+
+        do {
+            let sections = try await homeSectionsTask
+            quickPicks = sections.topPicks
+            trendingTracks = sections.trending
+            chillTracks = sections.chill
+            popHits = sections.popHits
+        } catch {
+            if let charts = try? await LastWaveOnlineService.shared.fetchBrowseTracks(browseId: "FEmusic_charts") {
+                trendingTracks = charts
+            }
+        }
+
+        personalizedFeed = await personalizedTask
+        isLoading = false
+    }
+}
+
+/// Hierarchy-first LastWave-style track row sized cleanly for iPhone.
+struct TrackRowView: View {
+    let track: Track
+    @Bindable var library: MusicLibraryStore
+    @Bindable var player: AudioPlayerEngine
+    var onPlay: () -> Void
+
+    private var isCurrent: Bool {
+        guard let cur = player.currentTrack else { return false }
+        if let a = cur.videoId, let b = track.videoId { return a == b }
+        return cur.id == track.id
+    }
+
+    var body: some View {
+        Button {
+            Haptics.light()
+            onPlay()
+        } label: {
+            HStack(spacing: 12) {
+                ArtworkView(track: track, cornerRadius: 10)
+                    .frame(width: 48, height: 48)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isCurrent ? Color.surAccent : .primary)
+                        .lineLimit(1)
+                    Text(track.artist)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Menu {
+                    Button {
+                        player.playNextInQueue(track)
+                    } label: {
+                        Label("Play Next", systemImage: "text.insert")
+                    }
+                    Button {
+                        let stored = track.isOnline ? library.addOnlineTrack(track) : track
+                        library.toggleFavorite(trackID: stored.id)
+                    } label: {
+                        Label("Favorite", systemImage: "heart")
+                    }
+                    if track.isOnline {
+                        Button {
+                            Task { await library.downloadTrack(track) }
+                        } label: {
+                            Label("Download Offline", systemImage: "arrow.down.circle")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 36, height: 36)
+                }
+            }
+            .padding(.vertical, 5)
+            .padding(.horizontal, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.98))
+    }
+}

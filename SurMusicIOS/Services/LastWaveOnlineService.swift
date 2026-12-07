@@ -1,0 +1,2042 @@
+import Foundation
+
+/// Online music search and stream resolution powered by LastWave-Desktop's InnerTube architecture.
+actor LastWaveOnlineService {
+    static let shared = LastWaveOnlineService()
+
+    private static let musicApi = "https://music.youtube.com/youtubei/v1"
+    private static let youtubeApi = "https://www.youtube.com/youtubei/v1"
+    private static let musicOrigin = "https://music.youtube.com"
+    private static let webUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+    private static let fallbackWebKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
+    private static let fallbackWebVersion = "1.20260707.12.00"
+    private static let songsSearchFilter = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
+    private static let artistSearchFilter = "EgWKAQIgAWoKEAkQBRAKEAMQBA=="
+    private static let albumSearchFilter = "EgWKAQIYAWoKEAkQBRAKEAMQBA=="
+
+    struct OnlineArtist: Identifiable, Codable, Hashable, Sendable {
+        let id: String
+        let name: String
+        let subtitle: String
+        let artworkURL: URL?
+    }
+
+    struct OnlineAlbum: Identifiable, Hashable, Sendable {
+        let id: String
+        let title: String
+        let subtitle: String
+        let artworkURL: URL?
+    }
+
+    struct ArtistPageData: Sendable {
+        let topSongs: [Track]
+        let albums: [OnlineAlbum]
+        let relatedArtists: [OnlineArtist]
+    }
+
+    struct UnifiedSearchResults: Sendable {
+        let artists: [OnlineArtist]
+        let songs: [Track]
+    }
+
+    private struct PlayerClient {
+        let name: String
+        let clientId: String
+        let version: String
+        let apiKey: String
+        let userAgent: String
+        let osName: String?
+        let osVersion: String?
+        let deviceMake: String?
+        let deviceModel: String?
+        let androidSdkVersion: Int?
+    }
+
+    private static let directClients: [PlayerClient] = [
+        PlayerClient(
+            name: "VISIONOS",
+            clientId: "101",
+            version: "0.1",
+            apiKey: "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc",
+            userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+            osName: "visionOS",
+            osVersion: "1.3.21O771",
+            deviceMake: "Apple",
+            deviceModel: "RealityDevice14,1",
+            androidSdkVersion: nil
+        ),
+        PlayerClient(
+            name: "IOS",
+            clientId: "5",
+            version: "21.26.4",
+            apiKey: "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc",
+            userAgent: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2;)",
+            osName: "iPhone",
+            osVersion: "18.3.2.22D82",
+            deviceMake: "Apple",
+            deviceModel: "iPhone16,2",
+            androidSdkVersion: nil
+        ),
+        PlayerClient(
+            name: "IOS_MUSIC",
+            clientId: "26",
+            version: "7.27.0",
+            apiKey: "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc",
+            userAgent: "com.google.ios.youtubemusic/7.27.0 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)",
+            osName: "iOS",
+            osVersion: "17.5.1.21F90",
+            deviceMake: "Apple",
+            deviceModel: "iPhone16,2",
+            androidSdkVersion: nil
+        ),
+        PlayerClient(
+            name: "ANDROID_VR",
+            clientId: "28",
+            version: "1.57.29",
+            apiKey: "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w",
+            userAgent: "com.google.android.apps.youtube.vr.oculus/1.57.29 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            osName: "Android",
+            osVersion: "12L",
+            deviceMake: "Oculus",
+            deviceModel: "Quest 3",
+            androidSdkVersion: 32
+        ),
+        PlayerClient(
+            name: "ANDROID_MUSIC",
+            clientId: "21",
+            version: "7.27.52",
+            apiKey: "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w",
+            userAgent: "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; en_US; Pixel 8; Build/UD1A.230803.041) gzip",
+            osName: "Android",
+            osVersion: "14",
+            deviceMake: "Google",
+            deviceModel: "Pixel 8",
+            androidSdkVersion: 34
+        ),
+        PlayerClient(
+            name: "ANDROID",
+            clientId: "3",
+            version: "21.26.364",
+            apiKey: "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w",
+            userAgent: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+            osName: "Android",
+            osVersion: "11",
+            deviceMake: nil,
+            deviceModel: nil,
+            androidSdkVersion: nil
+        )
+    ]
+
+    private var webApiKey: String = fallbackWebKey
+    private var webClientVersion: String = fallbackWebVersion
+    private var visitorData: String?
+    private var preferredClientIndex: Int = 0
+    private var inflightStreamTasks: [String: Task<(url: URL, headers: [String: String]), Error>] = [:]
+
+    private let apiSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.httpMaximumConnectionsPerHost = 12
+        config.timeoutIntervalForRequest = 10
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
+    private var configFetched = false
+
+    private struct CachedStream {
+        let url: URL
+        let headers: [String: String]
+        let expiresAt: Date
+    }
+    private var streamCache: [String: CachedStream] = [:]
+    private var artistSearchCache: [String: [OnlineArtist]] = [:]
+    private var moodTracksCache: [String: [Track]] = [:]
+
+    enum OnlineError: LocalizedError {
+        case invalidURL
+        case networkError(String)
+        case unplayable(String)
+        case noStreamFound
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidURL: return "Invalid online track URL."
+            case .networkError(let msg): return msg
+            case .unplayable(let reason): return reason
+            case .noStreamFound: return "No playable audio stream was returned for this track."
+            }
+        }
+    }
+
+    // MARK: - Config
+
+    private func ensureConfig(force: Bool = false) async {
+        guard force || !configFetched else { return }
+        configFetched = true
+
+        guard let url = URL(string: Self.musicOrigin) else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 10
+        req.setValue(Self.webUserAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
+
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let html = String(data: data, encoding: .utf8) else {
+            return
+        }
+
+        if let key = Self.extractRegex(#""INNERTUBE_API_KEY"\s*:\s*"([^"]+)""#, in: html) {
+            webApiKey = key
+        }
+        if let ver = Self.extractRegex(#""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#, in: html) {
+            webClientVersion = ver
+        }
+        if let vd = Self.extractRegex(#""VISITOR_DATA"\s*:\s*"([^"]+)""#, in: html) {
+            visitorData = vd
+        }
+    }
+
+    // MARK: - Search & Browse
+
+    func fetchSearchSuggestions(query: String) async -> [String] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        await ensureConfig()
+
+        let body: [String: Any] = [
+            "context": webContext(),
+            "input": trimmed
+        ]
+        let endpoint = "\(Self.musicApi)/music/get_search_suggestions?key=\(webApiKey)&prettyPrint=false"
+        guard let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        ) else {
+            return []
+        }
+
+        var results: [String] = []
+        var seen = Set<String>()
+        func walk(_ node: Any) {
+            if let dict = node as? [String: Any] {
+                if let renderer = dict["searchSuggestionRenderer"] as? [String: Any],
+                   let suggestion = renderer["suggestion"] as? [String: Any],
+                   let runs = suggestion["runs"] as? [[String: Any]] {
+                    let text = runs.compactMap { $0["text"] as? String }.joined()
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty, seen.insert(text.lowercased()).inserted {
+                        results.append(text)
+                    }
+                }
+                for val in dict.values { walk(val) }
+            } else if let arr = node as? [Any] {
+                for item in arr { walk(item) }
+            }
+        }
+        walk(root)
+        return Array(results.prefix(8))
+    }
+
+    func searchSongs(query: String, limit: Int = 30) async throws -> [Track] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        // Direct CID / YouTube Video ID or URL lookup
+        if let directVideoId = Self.extractVideoId(from: trimmed) {
+            if let track = try? await fetchTrackDetails(videoId: directVideoId) {
+                return [track]
+            }
+        }
+
+        await ensureConfig()
+
+        var body: [String: Any] = [
+            "context": webContext(),
+            "query": trimmed,
+            "params": Self.songsSearchFilter
+        ]
+
+        let endpoint = "\(Self.musicApi)/search?key=\(webApiKey)&prettyPrint=false"
+        let root = try await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        )
+
+        var tracks = Self.parseSongRenderers(from: root)
+        if tracks.isEmpty {
+            // Fallback to unfiltered YouTube Music search (covers uploads/videos)
+            body.removeValue(forKey: "params")
+            let fallbackRoot = try await postJSON(
+                endpoint: endpoint,
+                body: body,
+                clientName: "WEB_REMIX",
+                clientId: "67",
+                clientVersion: webClientVersion,
+                userAgent: Self.webUserAgent
+            )
+            tracks = Self.parseSongRenderers(from: fallbackRoot)
+        }
+
+        return Array(tracks.prefix(limit))
+    }
+
+    func searchArtists(query: String, limit: Int = 12) async throws -> [OnlineArtist] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let cacheKey = trimmed.lowercased()
+        if let cached = artistSearchCache[cacheKey], cached.count >= limit || !cached.isEmpty {
+            return Array(cached.prefix(limit))
+        }
+        await ensureConfig()
+
+        let endpoint = "\(Self.musicApi)/search?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "query": trimmed,
+            "params": Self.artistSearchFilter
+        ]
+
+        let root = try await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        )
+        let parsed = Self.parseArtistRenderers(from: root)
+        if !parsed.isEmpty {
+            artistSearchCache[cacheKey] = parsed
+        }
+        return Array(parsed.prefix(limit))
+    }
+
+    func searchAll(query: String) async throws -> UnifiedSearchResults {
+        async let artistsTask = searchArtists(query: query, limit: 12)
+        async let songsTask = searchSongs(query: query, limit: 30)
+
+        let artists = (try? await artistsTask) ?? []
+        let songs = try await songsTask
+        return UnifiedSearchResults(artists: artists, songs: songs)
+    }
+
+    func fetchArtistTopSongs(artist: OnlineArtist) async -> [Track] {
+        let page = await fetchArtistPage(artist: artist)
+        return page.topSongs
+    }
+
+    func searchAlbums(query: String, limit: Int = 12) async -> [OnlineAlbum] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        await ensureConfig()
+
+        let endpoint = "\(Self.musicApi)/search?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "query": trimmed,
+            "params": Self.albumSearchFilter
+        ]
+
+        guard let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        ) else {
+            return []
+        }
+        return Array(Self.parseTwoRowAlbums(from: root).prefix(limit))
+    }
+
+    func fetchArtistPage(artist: OnlineArtist) async -> ArtistPageData {
+        await ensureConfig()
+        let cleanName = artist.name.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 1. Resolve a valid UC... channel browseId if artist.id isn't one
+        var targetBrowseId = artist.id.hasPrefix("UC") ? artist.id : nil
+        if targetBrowseId == nil, !cleanName.isEmpty {
+            if let matches = try? await searchArtists(query: cleanName, limit: 5) {
+                let exact = matches.first {
+                    $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        .caseInsensitiveCompare(cleanName) == .orderedSame
+                }
+                let contains = matches.first {
+                    $0.name.localizedCaseInsensitiveContains(cleanName) ||
+                    cleanName.localizedCaseInsensitiveContains($0.name)
+                }
+                targetBrowseId = (exact ?? contains)?.id
+            }
+        }
+        let resolvedBrowseId = targetBrowseId ?? artist.id
+
+        let endpoint = "\(Self.musicApi)/browse?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "browseId": resolvedBrowseId
+        ]
+
+        if !resolvedBrowseId.isEmpty,
+           let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+           ) {
+            let parsedAlbums = Self.parseTwoRowAlbums(from: root)
+            let parsedRelated = Self.parseTwoRowArtists(from: root, excludingId: resolvedBrowseId)
+
+            // Find the Songs shelf specifically & follow its "Show all" browseEndpoint (like LastWave-native)
+            var shelfSongs: [Track] = []
+            var moreBrowseId: String?
+            var moreParams: String?
+
+            var shelves: [[String: Any]] = []
+            Self.collectDicts(in: root, key: "musicShelfRenderer", into: &shelves)
+            Self.collectDicts(in: root, key: "musicCarouselShelfRenderer", into: &shelves)
+
+            for shelf in shelves {
+                let heading = Self.extractShelfHeading(from: shelf).lowercased()
+                if heading.contains("song") || heading.contains("track") {
+                    shelfSongs = Self.parseSongRenderers(from: shelf)
+                    if let endpointDict = Self.extractMoreBrowseEndpoint(from: shelf) {
+                        moreBrowseId = endpointDict["browseId"] as? String
+                        moreParams = endpointDict["params"] as? String
+                    }
+                    break
+                }
+            }
+
+            // Follow the "Show all" endpoint to load the full song catalog instead of the 5-track preview
+            if let moreId = moreBrowseId, !moreId.isEmpty {
+                var moreBody: [String: Any] = [
+                    "context": webContext(),
+                    "browseId": moreId
+                ]
+                if let moreParams, !moreParams.isEmpty {
+                    moreBody["params"] = moreParams
+                }
+                if let moreRoot = try? await postJSON(
+                    endpoint: endpoint,
+                    body: moreBody,
+                    clientName: "WEB_REMIX",
+                    clientId: "67",
+                    clientVersion: webClientVersion,
+                    userAgent: Self.webUserAgent
+                ) {
+                    let fullSongs = Self.parseSongRenderers(from: moreRoot)
+                    if !fullSongs.isEmpty {
+                        shelfSongs = fullSongs
+                    }
+                }
+            }
+
+            if shelfSongs.isEmpty {
+                shelfSongs = Self.parseSongRenderers(from: root)
+            }
+
+            // Normalize "Unknown Artist" entries on the artist's own page
+            var finalSongs = shelfSongs.map { track -> Track in
+                var copy = track
+                if copy.artist == "Unknown Artist" || copy.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    copy.artist = cleanName.isEmpty ? "Unknown Artist" : cleanName
+                }
+                return copy
+            }
+
+            // Only if browse returned zero songs, fall back to strictly filtered artist search
+            if finalSongs.isEmpty, !cleanName.isEmpty {
+                let searched = (try? await searchSongs(query: cleanName, limit: 30)) ?? []
+                finalSongs = searched.filter { track in
+                    track.artist.localizedCaseInsensitiveContains(cleanName) ||
+                    cleanName.localizedCaseInsensitiveContains(track.artist) ||
+                    track.artist == "Unknown Artist"
+                }
+            }
+
+            let finalAlbums = parsedAlbums.isEmpty
+                ? await searchAlbums(query: cleanName, limit: 12)
+                : parsedAlbums
+
+            return ArtistPageData(
+                topSongs: Array(finalSongs.prefix(100)),
+                albums: Array(finalAlbums.prefix(16)),
+                relatedArtists: Array(parsedRelated.prefix(12))
+            )
+        }
+
+        // Strict fallback when no browse response was available
+        async let songsTask = searchSongs(query: cleanName, limit: 30)
+        async let albumsTask = searchAlbums(query: cleanName, limit: 12)
+        let searchedSongs = ((try? await songsTask) ?? []).filter { track in
+            cleanName.isEmpty ||
+            track.artist.localizedCaseInsensitiveContains(cleanName) ||
+            cleanName.localizedCaseInsensitiveContains(track.artist) ||
+            track.artist == "Unknown Artist"
+        }
+        return ArtistPageData(
+            topSongs: searchedSongs,
+            albums: await albumsTask,
+            relatedArtists: []
+        )
+    }
+
+    private static func extractShelfHeading(from shelf: [String: Any]) -> String {
+        if let runs = (shelf["title"] as? [String: Any])?["runs"] as? [[String: Any]] {
+            return runs.compactMap { $0["text"] as? String }.joined()
+        }
+        if let header = shelf["header"] as? [String: Any],
+           let basic = header["musicCarouselShelfBasicHeaderRenderer"] as? [String: Any],
+           let runs = (basic["title"] as? [String: Any])?["runs"] as? [[String: Any]] {
+            return runs.compactMap { $0["text"] as? String }.joined()
+        }
+        return ""
+    }
+
+    private static func extractMoreBrowseEndpoint(from shelf: [String: Any]) -> [String: Any]? {
+        if let ep = (shelf["bottomEndpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any] {
+            return ep
+        }
+        if let runs = (shelf["bottomText"] as? [String: Any])?["runs"] as? [[String: Any]],
+           let nav = runs.first?["navigationEndpoint"] as? [String: Any],
+           let ep = nav["browseEndpoint"] as? [String: Any] {
+            return ep
+        }
+        if let runs = (shelf["title"] as? [String: Any])?["runs"] as? [[String: Any]],
+           let nav = runs.first?["navigationEndpoint"] as? [String: Any],
+           let ep = nav["browseEndpoint"] as? [String: Any] {
+            return ep
+        }
+        if let header = shelf["header"] as? [String: Any],
+           let basic = header["musicCarouselShelfBasicHeaderRenderer"] as? [String: Any],
+           let moreBtn = basic["moreContentButton"] as? [String: Any],
+           let btn = moreBtn["buttonRenderer"] as? [String: Any],
+           let nav = btn["navigationEndpoint"] as? [String: Any],
+           let ep = nav["browseEndpoint"] as? [String: Any] {
+            return ep
+        }
+        return nil
+    }
+
+    private static func collectDicts(in node: Any, key: String, into results: inout [[String: Any]]) {
+        if let dict = node as? [String: Any] {
+            if let match = dict[key] as? [String: Any] {
+                results.append(match)
+            }
+            for value in dict.values {
+                collectDicts(in: value, key: key, into: &results)
+            }
+        } else if let array = node as? [Any] {
+            for item in array {
+                collectDicts(in: item, key: key, into: &results)
+            }
+        }
+    }
+
+    func fetchAlbumTracks(album: OnlineAlbum, artistName: String) async -> [Track] {
+        await ensureConfig()
+        let endpoint = "\(Self.musicApi)/browse?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "browseId": album.id
+        ]
+
+        if let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        ) {
+            let tracks = Self.parseSongRenderers(from: root)
+            if !tracks.isEmpty {
+                return tracks.map { t in
+                    var copy = t
+                    if copy.album == "Sur Music" { copy.album = album.title }
+                    if copy.artist == "Unknown Artist" { copy.artist = artistName }
+                    if copy.artworkURL == nil { copy.artworkURL = album.artworkURL }
+                    return copy
+                }
+            }
+        }
+
+        return (try? await searchSongs(query: "\(artistName) \(album.title)", limit: 15)) ?? []
+    }
+
+    struct HomeSections: Codable, Sendable {
+        let topPicks: [Track]
+        let trending: [Track]
+        let chill: [Track]
+        let popHits: [Track]
+    }
+
+    func fetchHomeSections() async throws -> HomeSections {
+        async let homeTask = fetchBrowseTracks(browseId: "FEmusic_home")
+        async let chartsTask = fetchBrowseTracks(browseId: "FEmusic_charts")
+        async let chillTask = searchSongs(query: "chill lofi beats aesthetic", limit: 12)
+
+        let homeTracks = (try? await homeTask) ?? []
+        let charts = (try? await chartsTask) ?? []
+        let chill = (try? await chillTask) ?? []
+
+        let topPicks = homeTracks.isEmpty
+            ? (charts.isEmpty ? ((try? await searchSongs(query: "top hits 2026", limit: 14)) ?? []) : Array(charts.prefix(14)))
+            : Array(homeTracks.prefix(16))
+
+        let trending = charts.isEmpty ? homeTracks : charts
+
+        if topPicks.isEmpty && trending.isEmpty && chill.isEmpty {
+            throw OnlineError.networkError("Unable to reach Sur Music online catalog.")
+        }
+
+        return HomeSections(
+            topPicks: topPicks,
+            trending: trending.isEmpty ? topPicks : trending,
+            chill: chill,
+            popHits: homeTracks.count > 16 ? Array(homeTracks.dropFirst(16).prefix(14)) : []
+        )
+    }
+
+    func fetchMoodTracks(mood: String) async -> [Track] {
+        let key = mood.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let cached = moodTracksCache[key], !cached.isEmpty {
+            return cached
+        }
+        let query: String
+        switch key {
+        case "energize": query = "energetic upbeat pop dance hits"
+        case "relax": query = "chill acoustic ambient relax music"
+        case "workout": query = "workout gym motivation hip hop edm"
+        case "focus": query = "deep focus instrumental lofi study"
+        case "feel good": query = "feel good happy indie pop songs"
+        case "party": query = "party club dance hits 2026"
+        case "commute": query = "driving road trip hits playlist"
+        default: query = "\(mood) music hits"
+        }
+        let tracks = (try? await searchSongs(query: query, limit: 18)) ?? []
+        if !tracks.isEmpty {
+            moodTracksCache[key] = tracks
+        }
+        return tracks
+    }
+
+    func fetchBrowseTracks(browseId: String = "FEmusic_charts") async throws -> [Track] {
+        await ensureConfig()
+        let endpoint = "\(Self.musicApi)/browse?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "browseId": browseId
+        ]
+        let root = try await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        )
+        return Array(Self.parseSongRenderers(from: root).prefix(40))
+    }
+
+    /// Fetches YouTube Music "Up Next / Radio" related songs for Autoplay (matching Spotify / YT Music).
+    func fetchRelatedTracks(videoId: String, artist: String, title: String) async -> [Track] {
+        await ensureConfig()
+        let endpoint = "\(Self.musicApi)/next?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "videoId": videoId,
+            "playlistId": "RDAMVM\(videoId)",
+            "isAudioOnly": true
+        ]
+
+        if let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        ) {
+            let panelTracks = Self.parsePlaylistPanelRenderers(from: root)
+                .filter { $0.videoId != videoId }
+            if !panelTracks.isEmpty {
+                return Array(panelTracks.prefix(20))
+            }
+        }
+
+        // Fallback: search similar tracks by artist
+        let query = artist != "Unknown Artist" ? "\(artist) songs" : title
+        return ((try? await searchSongs(query: query, limit: 15)) ?? [])
+            .filter { $0.videoId != videoId }
+    }
+
+    /// Generates "Because You Listened To <Artist>" recommendations from recent listening history.
+    func fetchPersonalizedRecommendations(from recentTracks: [Track]) async -> (seedLabel: String, tracks: [Track]) {
+        guard let seed = recentTracks.first(where: { $0.isOnline }) ?? recentTracks.first else {
+            return ("", [])
+        }
+        let seedLabel = seed.artist != "Unknown Artist" ? seed.artist : seed.title
+        if let videoId = seed.videoId {
+            let related = await fetchRelatedTracks(videoId: videoId, artist: seed.artist, title: seed.title)
+            return (seedLabel, related)
+        } else {
+            let searched = (try? await searchSongs(query: "\(seedLabel) songs", limit: 15)) ?? []
+            return (seedLabel, searched)
+        }
+    }
+
+    struct PersonalizedMix: Identifiable, Codable, Sendable {
+        let id: String
+        let title: String
+        let subtitle: String
+        let tag: String
+        let tracks: [Track]
+        let queryFallback: String
+    }
+
+    struct PersonalizedHomeFeed: Codable, Sendable {
+        let primarySeedLabel: String
+        let secondarySeedLabel: String
+        let quickPicks: [Track]
+        let topPicksForYou: [Track]
+        let becauseYouListened: [Track]
+        let moreLikeSecondary: [Track]
+        let topArtists: [OnlineArtist]
+        let mixes: [PersonalizedMix]
+        let isPersonalized: Bool
+    }
+
+    /// Builds a multi-signal personalized Home feed from the user's recently played songs,
+    /// favorited/library tracks, and recent searches.
+    func fetchPersonalizedHomeFeed(
+        recentTracks: [Track],
+        favoriteTracks: [Track],
+        recentSearches: [String],
+        followedArtists: [OnlineArtist] = []
+    ) async -> PersonalizedHomeFeed {
+        // Combine recent plays + favorites + followed artists, prioritizing recent plays while preserving unique artists/tracks.
+        var combinedSeeds: [Track] = []
+        var seenSeedKeys = Set<String>()
+        for track in (recentTracks + favoriteTracks) {
+            let key = track.videoId ?? "\(track.title.lowercased())|\(track.artist.lowercased())"
+            if seenSeedKeys.insert(key).inserted {
+                combinedSeeds.append(track)
+            }
+        }
+        for artist in followedArtists {
+            let key = "followed::\(artist.name.lowercased())"
+            if seenSeedKeys.insert(key).inserted {
+                combinedSeeds.append(
+                    Track(
+                        url: URL(string: "https://music.youtube.com/channel/\(artist.id)") ?? URL(fileURLWithPath: "/"),
+                        artworkURL: artist.artworkURL,
+                        title: artist.name,
+                        artist: artist.name,
+                        album: "",
+                        duration: 0
+                    )
+                )
+            }
+        }
+
+        guard !combinedSeeds.isEmpty else {
+            return PersonalizedHomeFeed(
+                primarySeedLabel: "",
+                secondarySeedLabel: "",
+                quickPicks: [],
+                topPicksForYou: [],
+                becauseYouListened: [],
+                moreLikeSecondary: [],
+                topArtists: [],
+                mixes: [],
+                isPersonalized: false
+            )
+        }
+
+        // Pick up to 3 distinct artist seeds for rich multi-artist personalization.
+        var distinctArtistSeeds: [Track] = []
+        var seenArtists = Set<String>()
+        for track in combinedSeeds {
+            let artistKey = track.artist.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !artistKey.isEmpty, artistKey != "unknown artist", artistKey != "sur music" else { continue }
+            if seenArtists.insert(artistKey).inserted {
+                distinctArtistSeeds.append(track)
+            }
+            if distinctArtistSeeds.count >= 4 { break }
+        }
+        if distinctArtistSeeds.isEmpty, let first = combinedSeeds.first {
+            distinctArtistSeeds = [first]
+        }
+
+        let primarySeed = distinctArtistSeeds[0]
+        let secondarySeed = distinctArtistSeeds.count > 1 ? distinctArtistSeeds[1] : nil
+        let tertiarySeed = distinctArtistSeeds.count > 2 ? distinctArtistSeeds[2] : nil
+
+        let primaryLabel = primarySeed.artist != "Unknown Artist" ? primarySeed.artist : primarySeed.title
+        let secondaryLabel = secondarySeed.map { $0.artist != "Unknown Artist" ? $0.artist : $0.title } ?? ""
+
+        // Fan out related-radio & artist lookups concurrently.
+        async let primaryRelatedTask: [Track] = {
+            if let vid = primarySeed.videoId {
+                return await fetchRelatedTracks(videoId: vid, artist: primarySeed.artist, title: primarySeed.title)
+            }
+            return (try? await searchSongs(query: "\(primaryLabel) hits", limit: 15)) ?? []
+        }()
+
+        async let secondaryRelatedTask: [Track] = {
+            guard let sec = secondarySeed else { return [] }
+            if let vid = sec.videoId {
+                return await fetchRelatedTracks(videoId: vid, artist: sec.artist, title: sec.title)
+            }
+            return (try? await searchSongs(query: "\(secondaryLabel) songs", limit: 12)) ?? []
+        }()
+
+        async let tertiaryRelatedTask: [Track] = {
+            guard let tert = tertiarySeed else { return [] }
+            let label = tert.artist != "Unknown Artist" ? tert.artist : tert.title
+            if let vid = tert.videoId {
+                return await fetchRelatedTracks(videoId: vid, artist: tert.artist, title: tert.title)
+            }
+            return (try? await searchSongs(query: "\(label) songs", limit: 10)) ?? []
+        }()
+
+        // Resolve circular Artist cards for top 4 distinct artists listened to.
+        let artistNames = distinctArtistSeeds.prefix(4).map { $0.artist }.filter { $0 != "Unknown Artist" }
+        async let resolvedArtistsTask: [OnlineArtist] = {
+            var collected: [OnlineArtist] = []
+            var seenNames = Set<String>()
+            await withTaskGroup(of: OnlineArtist?.self) { group in
+                for name in artistNames {
+                    group.addTask {
+                        (try? await self.searchArtists(query: name, limit: 1))?.first
+                    }
+                }
+                for await artist in group {
+                    if let artist, seenNames.insert(artist.name.lowercased()).inserted {
+                        collected.append(artist)
+                    }
+                }
+            }
+            return collected
+        }()
+
+        let (primaryRelated, secondaryRelated, tertiaryRelated, resolvedArtists) = await (
+            primaryRelatedTask,
+            secondaryRelatedTask,
+            tertiaryRelatedTask,
+            resolvedArtistsTask
+        )
+
+        // Merge followed artists + resolved listened artists (deduplicated)
+        var topArtists: [OnlineArtist] = []
+        var seenTopArtistNames = Set<String>()
+        for artist in (followedArtists + resolvedArtists) {
+            if seenTopArtistNames.insert(artist.name.lowercased()).inserted {
+                topArtists.append(artist)
+            }
+        }
+
+        // Helper to deduplicate tracks cleanly
+        func deduplicate(_ list: [Track], excludingIds: Set<String> = []) -> [Track] {
+            var seen = excludingIds
+            var out: [Track] = []
+            for track in list {
+                let key = track.videoId ?? "\(track.title.lowercased())|\(track.artist.lowercased())"
+                if seen.insert(key).inserted {
+                    out.append(track)
+                }
+            }
+            return out
+        }
+
+        // Interleave related songs across the user's listened artists for Quick Picks
+        var interleavedQuick: [Track] = []
+        let maxCount = max(primaryRelated.count, secondaryRelated.count, tertiaryRelated.count)
+        for idx in 0..<maxCount {
+            if idx < primaryRelated.count { interleavedQuick.append(primaryRelated[idx]) }
+            if idx < secondaryRelated.count { interleavedQuick.append(secondaryRelated[idx]) }
+            if idx < tertiaryRelated.count { interleavedQuick.append(tertiaryRelated[idx]) }
+        }
+        // Include a couple of the user's favorites/recent hits in Quick Picks if sparse
+        let quickPicks = Array(deduplicate(interleavedQuick + favoriteTracks + recentTracks).prefix(12))
+
+        // Top Picks for You: fresh discoveries (exclude the exact most-recent track so it feels fresh)
+        let recentTopKey = primarySeed.videoId ?? "\(primarySeed.title.lowercased())|\(primarySeed.artist.lowercased())"
+        let topPicksPool = secondaryRelated + primaryRelated.dropFirst(2) + tertiaryRelated
+        let topPicksForYou = Array(deduplicate(topPicksPool + combinedSeeds, excludingIds: [recentTopKey]).prefix(10))
+
+        // Because You Listened To <Primary Artist>
+        let becauseYouListened = Array(deduplicate(primaryRelated).prefix(15))
+        let moreLikeSecondary = Array(deduplicate(secondaryRelated).prefix(12))
+
+        // Build 4 Personalized Mixes
+        var mixes: [PersonalizedMix] = []
+        let artistSummary = artistNames.prefix(3).joined(separator: ", ")
+        let mix1Tracks = Array(deduplicate(recentTracks + primaryRelated).prefix(20))
+        if !mix1Tracks.isEmpty {
+            mixes.append(PersonalizedMix(
+                id: "mix-heavy-rotation",
+                title: "Heavy Rotation",
+                subtitle: artistSummary.isEmpty ? "Your most played songs" : "Featuring \(artistSummary)",
+                tag: "FOR YOU",
+                tracks: mix1Tracks,
+                queryFallback: "\(primaryLabel) hits"
+            ))
+        }
+
+        let recentKeys = Set(recentTracks.compactMap(\.videoId))
+        let discoveryPool = deduplicate(primaryRelated + secondaryRelated + tertiaryRelated, excludingIds: recentKeys)
+        if !discoveryPool.isEmpty {
+            mixes.append(PersonalizedMix(
+                id: "mix-discovery",
+                title: "Discovery Mix",
+                subtitle: "New gems inspired by \(primaryLabel)",
+                tag: "DISCOVER",
+                tracks: Array(discoveryPool.prefix(20)),
+                queryFallback: "\(primaryLabel) similar artists"
+            ))
+        }
+
+        if !secondaryLabel.isEmpty {
+            mixes.append(PersonalizedMix(
+                id: "mix-artist-blend",
+                title: "\(primaryLabel) & \(secondaryLabel)",
+                subtitle: "A custom blend of your top artists",
+                tag: "ARTIST MIX",
+                tracks: Array(deduplicate(interleavedQuick).prefix(20)),
+                queryFallback: "\(primaryLabel) \(secondaryLabel)"
+            ))
+        }
+
+        let favMix = Array(deduplicate(favoriteTracks + tertiaryRelated).prefix(20))
+        if !favMix.isEmpty {
+            mixes.append(PersonalizedMix(
+                id: "mix-favorites",
+                title: "Favorites & Vibes",
+                subtitle: "Songs you love & matching tracks",
+                tag: "FAVORITES",
+                tracks: favMix,
+                queryFallback: "\(primaryLabel) chill"
+            ))
+        } else if let recentQuery = recentSearches.first, !recentQuery.isEmpty {
+            mixes.append(PersonalizedMix(
+                id: "mix-search",
+                title: "\(recentQuery.capitalized) Mix",
+                subtitle: "Inspired by your recent search",
+                tag: "RECENT SEARCH",
+                tracks: [],
+                queryFallback: recentQuery
+            ))
+        }
+
+        return PersonalizedHomeFeed(
+            primarySeedLabel: primaryLabel,
+            secondarySeedLabel: secondaryLabel,
+            quickPicks: quickPicks,
+            topPicksForYou: topPicksForYou,
+            becauseYouListened: becauseYouListened,
+            moreLikeSecondary: moreLikeSecondary,
+            topArtists: topArtists,
+            mixes: mixes,
+            isPersonalized: true
+        )
+    }
+
+    func fetchTrackDetails(videoId: String) async throws -> Track {
+        await ensureConfig()
+        let client = Self.directClients[0]
+        let root = try await requestPlayer(videoId: videoId, client: client)
+
+        guard let details = root["videoDetails"] as? [String: Any] else {
+            throw OnlineError.unplayable("Track metadata unavailable for CID \(videoId).")
+        }
+
+        let title = (details["title"] as? String) ?? "Track \(videoId)"
+        let artist = (details["author"] as? String) ?? "Unknown Artist"
+        let lengthSeconds = Double((details["lengthSeconds"] as? String) ?? "0") ?? 0
+
+        var thumbURL: URL?
+        if let thumbContainer = details["thumbnail"] as? [String: Any],
+           let thumbs = thumbContainer["thumbnails"] as? [[String: Any]],
+           let lastUrl = thumbs.last?["url"] as? String {
+            thumbURL = URL(string: lastUrl)
+        }
+
+        return Track(
+            url: URL(string: "surmusic://track/\(videoId)")!,
+            videoId: videoId,
+            artworkURL: thumbURL,
+            title: title,
+            artist: artist,
+            album: "Sur Music",
+            duration: lengthSeconds
+        )
+    }
+
+    // MARK: - Stream Resolution (LastWave Direct Clients)
+
+    func resolveStream(videoId: String) async throws -> (url: URL, headers: [String: String]) {
+        if let cached = streamCache[videoId], cached.expiresAt > Date().addingTimeInterval(60) {
+            return (cached.url, cached.headers)
+        }
+        if let existingTask = inflightStreamTasks[videoId] {
+            return try await existingTask.value
+        }
+
+        let task = Task<(url: URL, headers: [String: String]), Error> {
+            // Ensure visitorData is available on cold start so InnerTube /player returns direct URLs on the 1st try
+            if visitorData == nil {
+                await ensureConfig()
+            }
+
+            if let hit = await resolveAcrossClients(videoId: videoId) {
+                return hit
+            }
+
+            // Automatic recovery retry: refresh visitorData/config once and re-race all clients
+            await ensureConfig(force: true)
+            if let retryHit = await resolveAcrossClients(videoId: videoId) {
+                return retryHit
+            }
+
+            throw OnlineError.noStreamFound
+        }
+
+        inflightStreamTasks[videoId] = task
+        defer { inflightStreamTasks[videoId] = nil }
+        return try await task.value
+    }
+
+    private func resolveAcrossClients(videoId: String) async -> (url: URL, headers: [String: String])? {
+        // 1. Fast path: try the last known working client first
+        let primaryIdx = preferredClientIndex
+        if let hit = try? await resolveWithClient(videoId: videoId, index: primaryIdx) {
+            return hit
+        }
+
+        // 2. Race all remaining clients in parallel so fallback takes 1 round-trip instead of 5
+        let remainingIndices = Self.directClients.indices.filter { $0 != primaryIdx }
+        let winner: (index: Int, url: URL, headers: [String: String], expiresIn: Double)? = await withTaskGroup(
+            of: (index: Int, url: URL, headers: [String: String], expiresIn: Double)?.self
+        ) { group in
+            for idx in remainingIndices {
+                group.addTask {
+                    guard let res = try? await self.fetchStreamCandidate(videoId: videoId, client: Self.directClients[idx]) else {
+                        return nil
+                    }
+                    return (idx, res.url, res.headers, res.expiresIn)
+                }
+            }
+            for await result in group {
+                if let result {
+                    group.cancelAll()
+                    return result
+                }
+            }
+            return nil
+        }
+
+        if let winner {
+            preferredClientIndex = winner.index
+            streamCache[videoId] = CachedStream(
+                url: winner.url,
+                headers: winner.headers,
+                expiresAt: Date().addingTimeInterval(winner.expiresIn)
+            )
+            return (winner.url, winner.headers)
+        }
+        return nil
+    }
+
+
+    private func resolveWithClient(videoId: String, index: Int) async throws -> (url: URL, headers: [String: String]) {
+        let client = Self.directClients[index]
+        let res = try await fetchStreamCandidate(videoId: videoId, client: client)
+        streamCache[videoId] = CachedStream(
+            url: res.url,
+            headers: res.headers,
+            expiresAt: Date().addingTimeInterval(res.expiresIn)
+        )
+        return (res.url, res.headers)
+    }
+
+    private func fetchStreamCandidate(
+        videoId: String,
+        client: PlayerClient
+    ) async throws -> (url: URL, headers: [String: String], expiresIn: Double) {
+        let root = try await requestPlayer(videoId: videoId, client: client)
+        let status = root["playabilityStatus"] as? [String: Any]
+        let state = status?["status"] as? String
+
+        guard state == "OK" else {
+            let reason = (status?["reason"] as? String) ?? "Player status \(state ?? "unknown")"
+            throw OnlineError.unplayable(reason)
+        }
+
+        guard let streamingData = root["streamingData"] as? [String: Any] else {
+            throw OnlineError.noStreamFound
+        }
+
+        let adaptive = (streamingData["adaptiveFormats"] as? [[String: Any]]) ?? []
+        let formats = (streamingData["formats"] as? [[String: Any]]) ?? []
+        let allFormats = adaptive + formats
+
+        // Prefer fast-buffering stereo AAC (audio/mp4 ~128-192 kbps, e.g. itag 140) for instant start
+        let audioMP4 = allFormats.filter { fmt in
+            let mime = (fmt["mimeType"] as? String ?? "").lowercased()
+            return (fmt["url"] as? String) != nil && mime.contains("audio/mp4")
+        }
+        let fastStereoMP4 = audioMP4.filter {
+            let br = $0["bitrate"] as? Int ?? 0
+            return br > 90_000 && br <= 200_000
+        }
+        .sorted { ($0["bitrate"] as? Int ?? 0) > ($1["bitrate"] as? Int ?? 0) }
+        let sortedMP4 = audioMP4.sorted { ($0["bitrate"] as? Int ?? 0) > ($1["bitrate"] as? Int ?? 0) }
+
+        let fallbackPlayable = allFormats.filter { fmt in
+            let mime = (fmt["mimeType"] as? String ?? "").lowercased()
+            return (fmt["url"] as? String) != nil && (mime.contains("mp4") || mime.contains("audio/"))
+        }
+        .sorted { ($0["bitrate"] as? Int ?? 0) > ($1["bitrate"] as? Int ?? 0) }
+
+        let chosenURL: URL? = {
+            if let chosen = fastStereoMP4.first ?? sortedMP4.first ?? fallbackPlayable.first,
+               let urlString = chosen["url"] as? String,
+               let url = URL(string: urlString) {
+                return url
+            }
+            if let hls = streamingData["hlsManifestUrl"] as? String,
+               let hlsURL = URL(string: hls) {
+                return hlsURL
+            }
+            return nil
+        }()
+
+        guard let streamURL = chosenURL else {
+            throw OnlineError.noStreamFound
+        }
+
+        var headers: [String: String] = [
+            "User-Agent": client.userAgent
+        ]
+        if let visitorData, !visitorData.isEmpty {
+            headers["X-Goog-Visitor-Id"] = visitorData
+        }
+        let expiresIn = Double((streamingData["expiresInSeconds"] as? String) ?? "3600") ?? 3600
+        return (streamURL, headers, expiresIn)
+    }
+
+    // MARK: - Synced Music Video Resolution (LastWave-native AVC/H.264 Architecture)
+
+    struct VideoStreamOption: Identifiable, Hashable, Sendable {
+        let id: Int
+        let qualityLabel: String
+        let height: Int
+        let bitrate: Int
+        let url: URL
+        let headers: [String: String]
+        let isAVC: Bool
+    }
+
+    struct VideoStreamBundle: Sendable {
+        let resolvedVideoId: String
+        let streams: [VideoStreamOption]
+        let defaultStream: VideoStreamOption
+        let introOffsetSeconds: TimeInterval
+    }
+
+    private var videoStreamCache: [String: (bundle: VideoStreamBundle, expiresAt: Date)] = [:]
+
+    func resolveVideoStreams(
+        videoId: String,
+        title: String,
+        artist: String,
+        overrideVideoId: String? = nil
+    ) async throws -> VideoStreamBundle {
+        let cacheKey = "\(overrideVideoId ?? videoId)|\(title.lowercased())"
+        if let cached = videoStreamCache[cacheKey], cached.expiresAt > Date().addingTimeInterval(60) {
+            return cached.bundle
+        }
+
+        if visitorData == nil {
+            await ensureConfig()
+        }
+
+        // Custom user YouTube URL/ID takes top priority; otherwise OMV / Music Video search
+        let targetVideoId: String
+        if let overrideVideoId, !overrideVideoId.isEmpty {
+            targetVideoId = overrideVideoId
+        } else if let omvId = await findCounterpartOMV(for: videoId) {
+            targetVideoId = omvId
+        } else if let searchedId = await searchMusicVideoId(title: title, artist: artist, excluding: videoId) {
+            targetVideoId = searchedId
+        } else {
+            targetVideoId = videoId
+        }
+
+        async let bundleTask = fetchVideoBundleAcrossClients(videoId: targetVideoId)
+        async let offsetTask = fetchSponsorBlockIntroOffset(videoId: targetVideoId, isCounterpart: targetVideoId != videoId)
+
+        guard let rawBundle = await bundleTask else {
+            throw OnlineError.noStreamFound
+        }
+        let introOffset = await offsetTask
+
+        let finalBundle = VideoStreamBundle(
+            resolvedVideoId: rawBundle.resolvedVideoId,
+            streams: rawBundle.streams,
+            defaultStream: rawBundle.defaultStream,
+            introOffsetSeconds: introOffset
+        )
+        videoStreamCache[cacheKey] = (finalBundle, Date().addingTimeInterval(1800))
+        return finalBundle
+    }
+
+    /// Tier 1: Inspects InnerTube /next to find the linked Official Music Video (MUSIC_VIDEO_TYPE_OMV)
+    /// instead of playing the static album-cover Art Track (MUSIC_VIDEO_TYPE_ATV).
+    private func findCounterpartOMV(for videoId: String) async -> String? {
+        await ensureConfig()
+        let endpoint = "\(Self.musicApi)/next?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "videoId": videoId
+        ]
+        guard let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        ) else {
+            return nil
+        }
+
+        func musicVideoType(_ renderer: [String: Any]?) -> String? {
+            let nav = renderer?["navigationEndpoint"] as? [String: Any]
+            let watch = nav?["watchEndpoint"] as? [String: Any]
+            let configs = watch?["watchEndpointMusicSupportedConfigs"] as? [String: Any]
+            let musicConfig = configs?["watchEndpointMusicConfig"] as? [String: Any]
+            return musicConfig?["musicVideoType"] as? String
+        }
+
+        func rendererVideoId(_ renderer: [String: Any]?) -> String? {
+            if let direct = renderer?["videoId"] as? String, !direct.isEmpty {
+                return direct
+            }
+            let nav = renderer?["navigationEndpoint"] as? [String: Any]
+            let watch = nav?["watchEndpoint"] as? [String: Any]
+            return watch?["videoId"] as? String
+        }
+
+        // Check if the track itself is already an Official Music Video
+        if let currentNav = root["currentVideoEndpoint"] as? [String: Any],
+           let watch = currentNav["watchEndpoint"] as? [String: Any],
+           let configs = watch["watchEndpointMusicSupportedConfigs"] as? [String: Any],
+           let musicConfig = configs["watchEndpointMusicConfig"] as? [String: Any],
+           (musicConfig["musicVideoType"] as? String) == "MUSIC_VIDEO_TYPE_OMV" {
+            return videoId
+        }
+
+        var wrappers: [[String: Any]] = []
+        Self.collectObjects(named: "playlistPanelVideoWrapperRenderer", in: root, into: &wrappers)
+        for wrapper in wrappers {
+            let primary = (wrapper["primaryRenderer"] as? [String: Any])?["playlistPanelVideoRenderer"] as? [String: Any]
+            let counterpartEntries = (wrapper["counterpart"] as? [[String: Any]]) ?? []
+            let counterparts = counterpartEntries.compactMap {
+                ($0["counterpartRenderer"] as? [String: Any])?["playlistPanelVideoRenderer"] as? [String: Any]
+            }
+
+            let primaryId = rendererVideoId(primary)
+            let matchesTrack = primaryId == videoId || counterparts.contains { rendererVideoId($0) == videoId }
+            guard matchesTrack else { continue }
+
+            if let primaryId, musicVideoType(primary) == "MUSIC_VIDEO_TYPE_OMV" {
+                return primaryId
+            }
+            for counterpart in counterparts {
+                if let cpId = rendererVideoId(counterpart), musicVideoType(counterpart) == "MUSIC_VIDEO_TYPE_OMV" {
+                    return cpId
+                }
+            }
+        }
+        return nil
+    }
+
+
+    private func fetchSponsorBlockIntroOffset(videoId: String, isCounterpart: Bool) async -> TimeInterval {
+        guard isCounterpart,
+              let url = URL(string: "https://sponsor.ajay.app/api/skipSegments?videoID=\(videoId)&category=music_offtopic") else {
+            return 0
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 3
+        guard let (data, response) = try? await apiSession.data(for: req),
+              let http = response as? HTTPURLResponse,
+              http.statusCode == 200,
+              let segments = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return 0
+        }
+        for seg in segments {
+            if let times = seg["segment"] as? [Double], times.count >= 2, times[0] < 10, times[1] > times[0] {
+                return times[1]
+            }
+        }
+        return 0
+    }
+
+    private static func collectObjects(named key: String, in node: Any, into out: inout [[String: Any]]) {
+        if let dict = node as? [String: Any] {
+            if let match = dict[key] as? [String: Any] {
+                out.append(match)
+            }
+            for value in dict.values {
+                collectObjects(named: key, in: value, into: &out)
+            }
+        } else if let arr = node as? [Any] {
+            for item in arr {
+                collectObjects(named: key, in: item, into: &out)
+            }
+        }
+    }
+
+    private func fetchVideoBundleAcrossClients(videoId: String) async -> VideoStreamBundle? {
+        // Race video-capable clients in parallel (ANDROID_VR, VISIONOS, IOS, ANDROID)
+        // and pick the bundle with the highest max resolution (1080p–4K).
+        let videoClientNames: Set<String> = ["ANDROID_VR", "VISIONOS", "IOS", "ANDROID"]
+        let indices = Self.directClients.indices.filter { videoClientNames.contains(Self.directClients[$0].name) }
+
+        let bundles: [VideoStreamBundle] = await withTaskGroup(of: VideoStreamBundle?.self) { group in
+            for idx in indices {
+                group.addTask {
+                    try? await self.fetchVideoCandidate(videoId: videoId, client: Self.directClients[idx])
+                }
+            }
+            var collected: [VideoStreamBundle] = []
+            for await result in group {
+                if let result {
+                    collected.append(result)
+                }
+            }
+            return collected
+        }
+
+        return bundles.max { lhs, rhs in
+            let lMax = lhs.streams.first?.height ?? 0
+            let rMax = rhs.streams.first?.height ?? 0
+            if lMax != rMax { return lMax < rMax }
+            return lhs.streams.count < rhs.streams.count
+        }
+    }
+
+    private func fetchVideoCandidate(videoId: String, client: PlayerClient) async throws -> VideoStreamBundle {
+        let root = try await requestPlayer(videoId: videoId, client: client)
+        let status = root["playabilityStatus"] as? [String: Any]
+        guard (status?["status"] as? String) == "OK",
+              let streamingData = root["streamingData"] as? [String: Any] else {
+            throw OnlineError.noStreamFound
+        }
+
+        let adaptive = (streamingData["adaptiveFormats"] as? [[String: Any]]) ?? []
+        let formats = (streamingData["formats"] as? [[String: Any]]) ?? []
+        let allFormats = adaptive + formats
+
+        var headers: [String: String] = ["User-Agent": client.userAgent]
+        if let visitorData, !visitorData.isEmpty {
+            headers["X-Goog-Visitor-Id"] = visitorData
+        }
+
+        var byHeight: [Int: VideoStreamOption] = [:]
+        for fmt in allFormats {
+            let mime = (fmt["mimeType"] as? String ?? "").lowercased()
+            guard mime.contains("video/mp4") || mime.contains("video/"),
+                  let urlStr = fmt["url"] as? String,
+                  let url = URL(string: urlStr),
+                  let height = fmt["height"] as? Int, height > 0 else {
+                continue
+            }
+            let isAVC = mime.contains("avc1") || mime.contains("mp4")
+            // Only keep AVC/MP4 streams so macOS AVPlayerLayer uses hardware VideoToolbox decoding
+            guard isAVC else { continue }
+
+            let bitrate = fmt["bitrate"] as? Int ?? 0
+            let itag = fmt["itag"] as? Int ?? height
+            let option = VideoStreamOption(
+                id: itag,
+                qualityLabel: Self.videoQualityLabel(for: height),
+                height: height,
+                bitrate: bitrate,
+                url: url,
+                headers: headers,
+                isAVC: mime.contains("avc1")
+            )
+
+            if let existing = byHeight[height] {
+                if (option.isAVC && !existing.isAVC) || (option.isAVC == existing.isAVC && option.bitrate > existing.bitrate) {
+                    byHeight[height] = option
+                }
+            } else {
+                byHeight[height] = option
+            }
+        }
+
+        // If adaptiveFormats only yielded <= 480p (e.g. progressive itag 18 360p) and an HLS manifest is present,
+        // parse the HLS master playlist to extract locked 720p / 1080p / 1440p / 2160p variants!
+        let maxDirectHeight = byHeight.keys.max() ?? 0
+        if maxDirectHeight < 720,
+           let hlsStr = streamingData["hlsManifestUrl"] as? String,
+           let hlsURL = URL(string: hlsStr) {
+            let hlsOptions = await fetchHLSVariants(from: hlsURL, headers: headers)
+            for opt in hlsOptions where byHeight[opt.height] == nil {
+                byHeight[opt.height] = opt
+            }
+        }
+
+        let sorted = byHeight.values.sorted { $0.height > $1.height }
+        guard !sorted.isEmpty else {
+            throw OnlineError.noStreamFound
+        }
+
+        // Default to crisp 1080p or 720p for instant, zero-lag hardware decoding
+        let defaultStream = sorted.first(where: { $0.height == 1080 })
+            ?? sorted.first(where: { $0.height == 720 })
+            ?? sorted.first(where: { $0.height <= 1080 })
+            ?? sorted.first!
+
+        return VideoStreamBundle(
+            resolvedVideoId: videoId,
+            streams: sorted,
+            defaultStream: defaultStream,
+            introOffsetSeconds: 0
+        )
+    }
+
+    private func fetchHLSVariants(from masterURL: URL, headers: [String: String]) async -> [VideoStreamOption] {
+        var req = URLRequest(url: masterURL)
+        req.timeoutInterval = 6
+        for (k, v) in headers {
+            req.setValue(v, forHTTPHeaderField: k)
+        }
+        guard let (data, response) = try? await apiSession.data(for: req),
+              let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode),
+              let text = String(data: data, encoding: .utf8) else {
+            return []
+        }
+
+        var options: [Int: VideoStreamOption] = [:]
+        let lines = text.components(separatedBy: .newlines)
+        var pendingHeight: Int?
+        var pendingBitrate: Int = 0
+        var pendingAVC: Bool = false
+
+        for rawLine in lines {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("#EXT-X-STREAM-INF:") {
+                pendingHeight = nil
+                pendingBitrate = 0
+                pendingAVC = line.lowercased().contains("avc1")
+
+                if let resRange = line.range(of: #"RESOLUTION=\d+x(\d+)"#, options: .regularExpression) {
+                    let match = String(line[resRange])
+                    if let xIdx = match.lastIndex(of: "x") {
+                        pendingHeight = Int(match[match.index(after: xIdx)...])
+                    }
+                }
+                if let bwRange = line.range(of: #"BANDWIDTH=(\d+)"#, options: .regularExpression) {
+                    let match = String(line[bwRange])
+                    if let eqIdx = match.firstIndex(of: "=") {
+                        pendingBitrate = Int(match[match.index(after: eqIdx)...]) ?? 0
+                    }
+                }
+            } else if !line.isEmpty && !line.hasPrefix("#"),
+                      let height = pendingHeight, height > 0,
+                      let variantURL = URL(string: line) {
+                let option = VideoStreamOption(
+                    id: 10_000 + height,
+                    qualityLabel: Self.videoQualityLabel(for: height),
+                    height: height,
+                    bitrate: pendingBitrate,
+                    url: variantURL,
+                    headers: headers,
+                    isAVC: pendingAVC
+                )
+                if let existing = options[height] {
+                    if (option.isAVC && !existing.isAVC) || (option.isAVC == existing.isAVC && option.bitrate > existing.bitrate) {
+                        options[height] = option
+                    }
+                } else {
+                    options[height] = option
+                }
+                pendingHeight = nil
+            }
+        }
+        return Array(options.values)
+    }
+
+    private static func videoQualityLabel(for height: Int) -> String {
+        switch height {
+        case 2160: return "2160p (4K)"
+        case 1440: return "1440p (2K)"
+        case 1080: return "1080p HD"
+        case 720: return "720p HD"
+        default: return "\(height)p"
+        }
+    }
+
+    private func searchMusicVideoId(title: String, artist: String, excluding excludedId: String) async -> String? {
+        let cleanTitle = title.replacingOccurrences(of: "\\([^)]*\\)", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = artist != "Unknown Artist" ? "\(artist) \(cleanTitle) official music video" : "\(cleanTitle) official music video"
+
+        // Try YouTube Music Video search filter first (returns real music videos, not Art Track photos)
+        await ensureConfig()
+        let ytMusicEndpoint = "\(Self.musicApi)/search?key=\(webApiKey)&prettyPrint=false"
+        let ytMusicBody: [String: Any] = [
+            "context": webContext(),
+            "query": query,
+            "params": "EgWKAQIQAWoKEAkQBRAKEAMQBA=="
+        ]
+        if let root = try? await postJSON(
+            endpoint: ytMusicEndpoint,
+            body: ytMusicBody,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        ) {
+            let candidates = Self.parseSongRenderers(from: root)
+            if let best = candidates.first(where: {
+                guard let vid = $0.videoId, vid != excludedId else { return false }
+                let lowerArtist = $0.artist.lowercased()
+                return !lowerArtist.hasSuffix("- topic") && !lowerArtist.contains("topic")
+            })?.videoId {
+                return best
+            }
+        }
+
+        // Fallback to standard YouTube search
+        let client = Self.directClients[preferredClientIndex]
+        let endpoint = "\(Self.youtubeApi)/search?key=\(client.apiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": [
+                "client": [
+                    "clientName": "WEB",
+                    "clientVersion": "2.20250601.00.00",
+                    "hl": "en",
+                    "gl": "US"
+                ]
+            ],
+            "query": query
+        ]
+        guard let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB",
+            clientId: "1",
+            clientVersion: "2.20250601.00.00",
+            userAgent: Self.webUserAgent
+        ) else {
+            return nil
+        }
+        return Self.extractFirstVideoId(from: root, excluding: excludedId)
+    }
+
+    private static func extractFirstVideoId(from node: Any, excluding excludedId: String) -> String? {
+        if let dict = node as? [String: Any] {
+            if let vid = dict["videoId"] as? String, !vid.isEmpty, vid != excludedId, dict["title"] != nil {
+                return vid
+            }
+            for value in dict.values {
+                if let found = extractFirstVideoId(from: value, excluding: excludedId) {
+                    return found
+                }
+            }
+        } else if let arr = node as? [Any] {
+            for item in arr {
+                if let found = extractFirstVideoId(from: item, excluding: excludedId) {
+                    return found
+                }
+            }
+        }
+        return nil
+    }
+
+
+    private func requestPlayer(videoId: String, client: PlayerClient) async throws -> [String: Any] {
+        var clientObj: [String: Any] = [
+            "clientName": client.name,
+            "clientVersion": client.version,
+            "hl": "en",
+            "gl": "US"
+        ]
+        if let osName = client.osName { clientObj["osName"] = osName }
+        if let osVersion = client.osVersion { clientObj["osVersion"] = osVersion }
+        if let deviceMake = client.deviceMake { clientObj["deviceMake"] = deviceMake }
+        if let deviceModel = client.deviceModel { clientObj["deviceModel"] = deviceModel }
+        if let sdk = client.androidSdkVersion { clientObj["androidSdkVersion"] = sdk }
+        if let visitorData, !visitorData.isEmpty {
+            clientObj["visitorData"] = visitorData
+        }
+
+        let body: [String: Any] = [
+            "context": ["client": clientObj],
+            "videoId": videoId,
+            "contentCheckOk": true,
+            "racyCheckOk": true
+        ]
+
+        let endpoint = "\(Self.youtubeApi)/player?key=\(client.apiKey)&prettyPrint=false"
+        return try await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: client.name,
+            clientId: client.clientId,
+            clientVersion: client.version,
+            userAgent: client.userAgent
+        )
+    }
+
+    // MARK: - HTTP & Context Helpers
+
+    private func webContext() -> [String: Any] {
+        var clientObj: [String: Any] = [
+            "clientName": "WEB_REMIX",
+            "clientVersion": webClientVersion,
+            "hl": "en",
+            "gl": "US"
+        ]
+        if let visitorData, !visitorData.isEmpty {
+            clientObj["visitorData"] = visitorData
+        }
+        return ["client": clientObj]
+    }
+
+    private func postJSON(
+        endpoint: String,
+        body: [String: Any],
+        clientName: String,
+        clientId: String,
+        clientVersion: String,
+        userAgent: String
+    ) async throws -> [String: Any] {
+        guard let url = URL(string: endpoint) else {
+            throw OnlineError.invalidURL
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 10
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(clientId, forHTTPHeaderField: "X-YouTube-Client-Name")
+        req.setValue(clientVersion, forHTTPHeaderField: "X-YouTube-Client-Version")
+        if clientName == "WEB_REMIX" {
+            req.setValue(Self.musicOrigin, forHTTPHeaderField: "Origin")
+            req.setValue("\(Self.musicOrigin)/", forHTTPHeaderField: "Referer")
+        }
+        if let visitorData, !visitorData.isEmpty {
+            req.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id")
+        }
+
+        let (data, response) = try await apiSession.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw OnlineError.networkError("InnerTube HTTP \(http.statusCode)")
+        }
+
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw OnlineError.networkError("Invalid JSON response from InnerTube.")
+        }
+        return json
+    }
+
+    // MARK: - JSON Parsing
+
+    private static func parseSongRenderers(from root: Any) -> [Track] {
+        var results: [Track] = []
+        var seenVideoIds = Set<String>()
+        collectSongRenderers(from: root, into: &results, seen: &seenVideoIds)
+        return results
+    }
+
+    private static func parseArtistRenderers(from root: Any) -> [OnlineArtist] {
+        var results: [OnlineArtist] = []
+        var seenIds = Set<String>()
+        collectArtistRenderers(from: root, into: &results, seen: &seenIds)
+        return results
+    }
+
+    private static func parseTwoRowAlbums(from root: Any) -> [OnlineAlbum] {
+        var results: [OnlineAlbum] = []
+        var seenIds = Set<String>()
+        collectTwoRowAlbums(from: root, into: &results, seen: &seenIds)
+        return results
+    }
+
+    private static func collectTwoRowAlbums(from node: Any, into results: inout [OnlineAlbum], seen: inout Set<String>) {
+        if let dict = node as? [String: Any] {
+            if let renderer = dict["musicTwoRowItemRenderer"] as? [String: Any],
+               let nav = renderer["navigationEndpoint"] as? [String: Any],
+               let browse = nav["browseEndpoint"] as? [String: Any],
+               let browseId = browse["browseId"] as? String,
+               (browseId.hasPrefix("MPREb_") || browseId.hasPrefix("OLAK")),
+               seen.insert(browseId).inserted {
+                let titleRuns = (renderer["title"] as? [String: Any])?["runs"] as? [[String: Any]]
+                let title = titleRuns?.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines) ?? "Album"
+
+                let subRuns = (renderer["subtitle"] as? [String: Any])?["runs"] as? [[String: Any]]
+                let subtitle = subRuns?.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines) ?? "Album"
+
+                let artworkURL = extractThumbnailURL(from: renderer["thumbnailRenderer"])
+                results.append(OnlineAlbum(id: browseId, title: title, subtitle: subtitle, artworkURL: artworkURL))
+            } else if let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any],
+                      let nav = renderer["navigationEndpoint"] as? [String: Any],
+                      let browse = nav["browseEndpoint"] as? [String: Any],
+                      let browseId = browse["browseId"] as? String,
+                      (browseId.hasPrefix("MPREb_") || browseId.hasPrefix("OLAK")),
+                      seen.insert(browseId).inserted {
+                var title = "Album"
+                var subtitle = "Album"
+                if let flexColumns = renderer["flexColumns"] as? [[String: Any]] {
+                    if flexColumns.indices.contains(0) {
+                        let t = extractColumnRuns(flexColumns[0]).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !t.isEmpty { title = t }
+                    }
+                    if flexColumns.indices.contains(1) {
+                        let s = extractColumnRuns(flexColumns[1]).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !s.isEmpty { subtitle = s }
+                    }
+                }
+                let artworkURL = extractThumbnailURL(from: renderer["thumbnail"])
+                results.append(OnlineAlbum(id: browseId, title: title, subtitle: subtitle, artworkURL: artworkURL))
+            }
+            for value in dict.values {
+                collectTwoRowAlbums(from: value, into: &results, seen: &seen)
+            }
+        } else if let array = node as? [Any] {
+            for item in array {
+                collectTwoRowAlbums(from: item, into: &results, seen: &seen)
+            }
+        }
+    }
+
+    private static func parseTwoRowArtists(from root: Any, excludingId: String) -> [OnlineArtist] {
+        var results: [OnlineArtist] = []
+        var seenIds = Set<String>([excludingId])
+        collectTwoRowArtists(from: root, into: &results, seen: &seenIds)
+        return results
+    }
+
+    private static func collectTwoRowArtists(from node: Any, into results: inout [OnlineArtist], seen: inout Set<String>) {
+        if let dict = node as? [String: Any] {
+            if let renderer = dict["musicTwoRowItemRenderer"] as? [String: Any],
+               let nav = renderer["navigationEndpoint"] as? [String: Any],
+               let browse = nav["browseEndpoint"] as? [String: Any],
+               let browseId = browse["browseId"] as? String,
+               browseId.hasPrefix("UC"),
+               seen.insert(browseId).inserted {
+                let titleRuns = (renderer["title"] as? [String: Any])?["runs"] as? [[String: Any]]
+                let name = titleRuns?.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines) ?? "Artist"
+                let subRuns = (renderer["subtitle"] as? [String: Any])?["runs"] as? [[String: Any]]
+                let subtitle = subRuns?.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines) ?? "Artist"
+                let artworkURL = extractThumbnailURL(from: renderer["thumbnailRenderer"])
+                results.append(OnlineArtist(id: browseId, name: name, subtitle: subtitle, artworkURL: artworkURL))
+            }
+            for value in dict.values {
+                collectTwoRowArtists(from: value, into: &results, seen: &seen)
+            }
+        } else if let array = node as? [Any] {
+            for item in array {
+                collectTwoRowArtists(from: item, into: &results, seen: &seen)
+            }
+        }
+    }
+
+    private static func extractThumbnailURL(from container: Any?) -> URL? {
+        guard let thumb = container as? [String: Any],
+              let mThumb = thumb["musicThumbnailRenderer"] as? [String: Any],
+              let tContainer = mThumb["thumbnail"] as? [String: Any],
+              let thumbs = tContainer["thumbnails"] as? [[String: Any]],
+              let urlStr = thumbs.last?["url"] as? String else {
+            return nil
+        }
+        let upscaled = urlStr.replacingOccurrences(of: "w120-h120", with: "w544-h544")
+            .replacingOccurrences(of: "w60-h60", with: "w544-h544")
+        return URL(string: upscaled)
+    }
+
+    private static func collectArtistRenderers(from node: Any, into results: inout [OnlineArtist], seen: inout Set<String>) {
+        if let dict = node as? [String: Any] {
+            if let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any],
+               let nav = renderer["navigationEndpoint"] as? [String: Any],
+               let browse = nav["browseEndpoint"] as? [String: Any],
+               let browseId = browse["browseId"] as? String,
+               !browseId.isEmpty,
+               seen.insert(browseId).inserted {
+                var name = "Unknown Artist"
+                var subtitle = "Artist"
+                if let flexColumns = renderer["flexColumns"] as? [[String: Any]] {
+                    if flexColumns.indices.contains(0) {
+                        let t = extractColumnRuns(flexColumns[0]).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !t.isEmpty { name = t }
+                    }
+                    if flexColumns.indices.contains(1) {
+                        let sub = extractColumnRuns(flexColumns[1]).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !sub.isEmpty { subtitle = sub }
+                    }
+                }
+                var artworkURL: URL?
+                if let thumb = renderer["thumbnail"] as? [String: Any],
+                   let mThumb = thumb["musicThumbnailRenderer"] as? [String: Any],
+                   let tContainer = mThumb["thumbnail"] as? [String: Any],
+                   let thumbs = tContainer["thumbnails"] as? [[String: Any]],
+                   let urlStr = thumbs.last?["url"] as? String {
+                    let upscaled = urlStr.replacingOccurrences(of: "w120-h120", with: "w544-h544")
+                        .replacingOccurrences(of: "w60-h60", with: "w544-h544")
+                    artworkURL = URL(string: upscaled)
+                }
+                results.append(OnlineArtist(id: browseId, name: name, subtitle: subtitle, artworkURL: artworkURL))
+            }
+            for value in dict.values {
+                collectArtistRenderers(from: value, into: &results, seen: &seen)
+            }
+        } else if let array = node as? [Any] {
+            for item in array {
+                collectArtistRenderers(from: item, into: &results, seen: &seen)
+            }
+        }
+    }
+
+    private static func parsePlaylistPanelRenderers(from root: Any) -> [Track] {
+        var results: [Track] = []
+        var seen = Set<String>()
+        collectPanelRenderers(from: root, into: &results, seen: &seen)
+        return results
+    }
+
+    private static func collectPanelRenderers(from node: Any, into results: inout [Track], seen: inout Set<String>) {
+        if let dict = node as? [String: Any] {
+            if let panel = dict["playlistPanelVideoRenderer"] as? [String: Any],
+               let vid = panel["videoId"] as? String,
+               !vid.isEmpty,
+               seen.insert(vid).inserted {
+                let titleRuns = (panel["title"] as? [String: Any])?["runs"] as? [[String: Any]]
+                let title = titleRuns?.compactMap { $0["text"] as? String }.joined() ?? "Track \(vid)"
+
+                let bylineRuns = (panel["longBylineText"] as? [String: Any])?["runs"] as? [[String: Any]]
+                    ?? (panel["shortBylineText"] as? [String: Any])?["runs"] as? [[String: Any]]
+                let artist = bylineRuns?.first?["text"] as? String ?? "Unknown Artist"
+
+                let lengthRuns = (panel["lengthText"] as? [String: Any])?["runs"] as? [[String: Any]]
+                let lengthText = lengthRuns?.compactMap { $0["text"] as? String }.joined() ?? ""
+                let duration = parseDurationString(lengthText) ?? 0
+
+                var artworkURL: URL?
+                if let tContainer = panel["thumbnail"] as? [String: Any],
+                   let thumbs = tContainer["thumbnails"] as? [[String: Any]],
+                   let urlStr = thumbs.last?["url"] as? String {
+                    let upscaled = urlStr.replacingOccurrences(of: "w120-h120", with: "w544-h544")
+                        .replacingOccurrences(of: "w60-h60", with: "w544-h544")
+                    artworkURL = URL(string: upscaled)
+                }
+
+                results.append(Track(
+                    url: URL(string: "surmusic://track/\(vid)")!,
+                    videoId: vid,
+                    artworkURL: artworkURL,
+                    title: title,
+                    artist: artist,
+                    album: "Up Next Radio",
+                    duration: duration
+                ))
+            }
+            for value in dict.values {
+                collectPanelRenderers(from: value, into: &results, seen: &seen)
+            }
+        } else if let array = node as? [Any] {
+            for item in array {
+                collectPanelRenderers(from: item, into: &results, seen: &seen)
+            }
+        }
+    }
+
+    private static func collectSongRenderers(from node: Any, into results: inout [Track], seen: inout Set<String>) {
+        if let dict = node as? [String: Any] {
+            if let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any],
+               let track = parseResponsiveItem(renderer),
+               let vid = track.videoId,
+               seen.insert(vid).inserted {
+                results.append(track)
+            }
+            for value in dict.values {
+                collectSongRenderers(from: value, into: &results, seen: &seen)
+            }
+        } else if let array = node as? [Any] {
+            for item in array {
+                collectSongRenderers(from: item, into: &results, seen: &seen)
+            }
+        }
+    }
+
+    private static func parseResponsiveItem(_ renderer: [String: Any]) -> Track? {
+        // Extract videoId from playlistItemData, overlay, navigationEndpoint, or flexColumns[0]
+        var videoId: String?
+        if let itemData = renderer["playlistItemData"] as? [String: Any],
+           let vid = itemData["videoId"] as? String {
+            videoId = vid
+        }
+        if videoId == nil,
+           let nav = renderer["navigationEndpoint"] as? [String: Any],
+           let watch = nav["watchEndpoint"] as? [String: Any],
+           let vid = watch["videoId"] as? String {
+            videoId = vid
+        }
+        if videoId == nil,
+           let overlay = renderer["overlay"] as? [String: Any],
+           let playBtn = overlay["musicItemThumbnailOverlayRenderer"] as? [String: Any],
+           let content = playBtn["content"] as? [String: Any],
+           let btnRenderer = content["musicPlayButtonRenderer"] as? [String: Any],
+           let nav = btnRenderer["playNavigationEndpoint"] as? [String: Any],
+           let watch = nav["watchEndpoint"] as? [String: Any],
+           let vid = watch["videoId"] as? String {
+            videoId = vid
+        }
+        if videoId == nil,
+           let flexColumns = renderer["flexColumns"] as? [[String: Any]],
+           let firstCol = flexColumns.first,
+           let colRenderer = firstCol["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any],
+           let textObj = colRenderer["text"] as? [String: Any],
+           let runs = textObj["runs"] as? [[String: Any]],
+           let firstRun = runs.first,
+           let nav = firstRun["navigationEndpoint"] as? [String: Any],
+           let watch = nav["watchEndpoint"] as? [String: Any],
+           let vid = watch["videoId"] as? String {
+            videoId = vid
+        }
+        guard let vid = videoId, !vid.isEmpty else { return nil }
+
+        // Extract flexColumns text
+        var title = "Unknown Title"
+        var artist = "Unknown Artist"
+        var album = "Sur Music"
+        var duration: TimeInterval = 0
+
+        if let flexColumns = renderer["flexColumns"] as? [[String: Any]] {
+            if flexColumns.indices.contains(0) {
+                title = extractColumnRuns(flexColumns[0]).joined()
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if flexColumns.indices.contains(1) {
+                let runs = extractColumnRuns(flexColumns[1])
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty && $0 != "•" && $0 != "·" && $0 != "Song" && $0 != "Video" }
+                if let first = runs.first {
+                    artist = first
+                }
+                for item in runs.dropFirst() {
+                    if let parsedDuration = parseDurationString(item) {
+                        duration = parsedDuration
+                    } else if album == "Sur Music", !item.contains("plays"), !item.contains("views") {
+                        album = item
+                    }
+                }
+            }
+        }
+
+        if let fixedColumns = renderer["fixedColumns"] as? [[String: Any]],
+           let firstFixed = fixedColumns.first {
+            let fixedText = extractColumnRuns(firstFixed).joined()
+            if let parsed = parseDurationString(fixedText) {
+                duration = parsed
+            }
+        }
+
+        // Extract highest-resolution thumbnail
+        var artworkURL: URL?
+        if let thumb = renderer["thumbnail"] as? [String: Any],
+           let mThumb = thumb["musicThumbnailRenderer"] as? [String: Any],
+           let tContainer = mThumb["thumbnail"] as? [String: Any],
+           let thumbs = tContainer["thumbnails"] as? [[String: Any]],
+           let urlStr = thumbs.last?["url"] as? String {
+            let upscaled = urlStr.replacingOccurrences(of: "w120-h120", with: "w544-h544")
+                .replacingOccurrences(of: "w60-h60", with: "w544-h544")
+            artworkURL = URL(string: upscaled)
+        }
+
+        return Track(
+            url: URL(string: "surmusic://track/\(vid)")!,
+            videoId: vid,
+            artworkURL: artworkURL,
+            title: title.isEmpty ? "Track \(vid)" : title,
+            artist: artist,
+            album: album,
+            duration: duration
+        )
+    }
+
+    private static func extractColumnRuns(_ column: [String: Any]) -> [String] {
+        guard let itemRenderer = column["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any]
+                ?? column["musicResponsiveListItemFixedColumnRenderer"] as? [String: Any],
+              let textObj = itemRenderer["text"] as? [String: Any],
+              let runs = textObj["runs"] as? [[String: Any]] else {
+            return []
+        }
+        return runs.compactMap { $0["text"] as? String }
+    }
+
+    private static func parseDurationString(_ text: String) -> TimeInterval? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(separator: ":").compactMap { Double($0) }
+        guard parts.count == 2 || parts.count == 3 else { return nil }
+        if parts.count == 2 {
+            return parts[0] * 60 + parts[1]
+        } else {
+            return parts[0] * 3600 + parts[1] * 60 + parts[2]
+        }
+    }
+
+    private static func extractVideoId(from input: String) -> String? {
+        if let url = URL(string: input),
+           let host = url.host?.lowercased(),
+           (host.contains("youtube.com") || host.contains("youtu.be")) {
+            if host.contains("youtu.be") {
+                let id = url.lastPathComponent
+                if id.count == 11 { return id }
+            }
+            if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let v = comps.queryItems?.first(where: { $0.name == "v" })?.value,
+               v.count == 11 {
+                return v
+            }
+        }
+        let pattern = #"^[A-Za-z0-9_-]{11}$"#
+        if input.range(of: pattern, options: .regularExpression) != nil {
+            return input
+        }
+        return nil
+    }
+
+
+    private static func extractRegex(_ pattern: String, in text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              match.numberOfRanges > 1,
+              let range = Range(match.range(at: 1), in: text) else {
+            return nil
+        }
+        return String(text[range])
+    }
+}
