@@ -21,6 +21,8 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: SurMusicIOS
+        excludes:
+          - "App Screen/**"
     info:
       path: SurMusicIOS/Info.plist
       properties:
