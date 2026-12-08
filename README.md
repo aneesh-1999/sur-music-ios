@@ -1,4 +1,6 @@
 <div align="center">
+  <img src="assets/ios-banner.jpg" width="100%" alt="Sur Music for iOS Banner" />
+  <br/><br/>
   <img src="SurMusicIOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="118" height="118" alt="Sur Music for iOS Logo" />
 
   <h1>Sur Music for iOS</h1>
@@ -12,7 +14,7 @@
   <p>
     <a href="https://developer.apple.com/ios/"><img src="https://img.shields.io/badge/iOS-17.0%2B%20%7C%20iOS%2026%2B%20Liquid%20Glass-007AFF?style=for-the-badge&logo=apple&logoColor=white" alt="iOS" /></a>
     <a href="https://swift.org"><img src="https://img.shields.io/badge/Swift-5.9%20%2F%20SwiftUI-F05138?style=for-the-badge&logo=swift&logoColor=white" alt="SwiftUI" /></a>
-    <a href="https://github.com/aneesh-1999/sur-music"><img src="https://img.shields.io/badge/macOS-Sur%20Music%20v1.1.0-7C5CFF?style=for-the-badge&logo=apple&logoColor=white" alt="Sur Music macOS" /></a>
+    <a href="https://github.com/aneesh-1999/sur-music"><img src="https://img.shields.io/badge/macOS-Sur%20Music%20v1.3.0-7C5CFF?style=for-the-badge&logo=apple&logoColor=white" alt="Sur Music macOS" /></a>
   </p>
 </div>
 
