@@ -32,9 +32,14 @@ struct RootTabView: View {
     @State private var showNowPlaying = false
     @State private var nowPlayingDragProgress: CGFloat = 0
     @State private var rootHeight: CGFloat = 900
-    @State private var rootTopInset: CGFloat = 59
-    @State private var rootBottomInset: CGFloat = 34
     @State private var showOnboarding = false
+
+    private var windowSafeAreaInsets: UIEdgeInsets {
+        (UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first?.keyWindow?.safeAreaInsets)
+            ?? UIEdgeInsets(top: 59, left: 0, bottom: 34, right: 0)
+    }
     @State private var isDraggingTab = false
     @State private var tabDragProgress: CGFloat = 0
     @Namespace private var navLensNamespace
@@ -71,13 +76,14 @@ struct RootTabView: View {
             .animation(.spring(response: 0.35, dampingFraction: 0.88), value: player.currentTrack != nil)
 
             if player.currentTrack != nil {
+                let insets = windowSafeAreaInsets
                 NowPlayingSheet(
                     library: library,
                     player: player,
                     isPresented: showNowPlaying,
                     containerHeight: rootHeight,
-                    topSafeArea: rootTopInset,
-                    bottomSafeArea: rootBottomInset,
+                    topSafeArea: max(47, insets.top),
+                    bottomSafeArea: max(20, insets.bottom),
                     onDismiss: {
                         withAnimation(reduceMotion ? .easeInOut(duration: 0.22) : .spring(response: 0.42, dampingFraction: 0.86)) {
                             showNowPlaying = false
@@ -98,14 +104,8 @@ struct RootTabView: View {
         .background {
             GeometryReader { geo in
                 Color.clear
-                    .onAppear {
-                        rootHeight = geo.size.height
-                        rootTopInset = geo.safeAreaInsets.top
-                        rootBottomInset = geo.safeAreaInsets.bottom
-                    }
+                    .onAppear { rootHeight = geo.size.height }
                     .onChange(of: geo.size.height) { _, h in rootHeight = h }
-                    .onChange(of: geo.safeAreaInsets.top) { _, t in rootTopInset = t }
-                    .onChange(of: geo.safeAreaInsets.bottom) { _, b in rootBottomInset = b }
             }
             .ignoresSafeArea()
         }

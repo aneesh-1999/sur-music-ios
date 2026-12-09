@@ -315,10 +315,15 @@ struct NowPlayingSheet: View {
                             .font(.headline.weight(.bold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
-                        Text(track.artist)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.72))
-                            .lineLimit(1)
+                        Button {
+                            openArtistPage(for: track.artist)
+                        } label: {
+                            Text(track.artist)
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.72))
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     Spacer()
@@ -342,10 +347,15 @@ struct NowPlayingSheet: View {
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                Text(track.artist)
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(1)
+                Button {
+                    openArtistPage(for: track.artist)
+                } label: {
+                    Text(track.artist)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
             }
 
             Spacer()
@@ -668,7 +678,7 @@ struct NowPlayingSheet: View {
             } label: {
                 Image(systemName: mode == .lyrics ? "quote.bubble.fill" : "quote.bubble")
                     .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(mode == .lyrics ? .white : .white.opacity(0.76))
+                    .foregroundStyle(mode == .lyrics ? .white : .white.opacity(0.80))
                     .frame(width: 44, height: 44)
                     .background(mode == .lyrics ? Color.white.opacity(0.24) : Color.clear, in: Circle())
             }
@@ -686,15 +696,29 @@ struct NowPlayingSheet: View {
             } label: {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(mode == .queue ? .white : .white.opacity(0.76))
+                    .foregroundStyle(mode == .queue ? .white : .white.opacity(0.80))
                     .frame(width: 44, height: 44)
                     .background(mode == .queue ? Color.white.opacity(0.24) : Color.clear, in: Circle())
             }
             .accessibilityLabel("Up Next")
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 26)
         .padding(.top, 2)
-        .padding(.bottom, 18)
+        .padding(.bottom, 16)
+    }
+
+    private func openArtistPage(for artistName: String) {
+        let trimmed = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        Haptics.light()
+        Task {
+            let artists = (try? await LastWaveOnlineService.shared.searchArtists(query: trimmed, limit: 1)) ?? []
+            if let artist = artists.first {
+                selectedArtistSheet = artist
+            } else {
+                showToast("Artist page unavailable")
+            }
+        }
     }
 
     private func switchMode(to targetMode: NowPlayingMode) {
@@ -888,10 +912,15 @@ struct NowPlayingSheet: View {
                                 .font(.system(size: 21, weight: .bold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
-                            Text(current.artist)
-                                .font(.system(size: 19, weight: .regular))
-                                .foregroundStyle(.white.opacity(0.65))
-                                .lineLimit(1)
+                            Button {
+                                openArtistPage(for: current.artist)
+                            } label: {
+                                Text(current.artist)
+                                    .font(.system(size: 19, weight: .regular))
+                                    .foregroundStyle(.white.opacity(0.65))
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.plain)
                         }
 
                         Spacer()

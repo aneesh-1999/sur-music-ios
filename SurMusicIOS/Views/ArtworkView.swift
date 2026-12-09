@@ -335,36 +335,30 @@ struct AudioRoutePickerButton: View {
     @State private var monitor = AudioRouteMonitor.shared
 
     var body: some View {
-        ZStack {
-            Image(systemName: monitor.iconName)
-                .font(.system(size: 19, weight: .semibold))
-                .imageScale(.medium)
-                .minimumScaleFactor(0.85)
-                .frame(width: 24, height: 24)
-                .frame(width: 44, height: 44)
-                .foregroundStyle(monitor.isExternalRoute ? .white : .white.opacity(0.76))
-                .allowsHitTesting(false)
-                .background {
-                    HiddenAirPlayRoutePicker()
-                        .frame(width: 44, height: 44)
-                }
-        }
-        .frame(width: 44, height: 44)
-        .overlay(alignment: .top) {
-            if monitor.isExternalRoute, let name = monitor.deviceName, !name.isEmpty {
-                Text(name)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.68))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(maxWidth: 180)
-                    .offset(y: 42)
-                    .allowsHitTesting(false)
+        Image(systemName: monitor.iconName)
+            .font(.system(size: 19, weight: .semibold))
+            .frame(width: 44, height: 44)
+            .foregroundStyle(monitor.isExternalRoute ? .white : .white.opacity(0.80))
+            .allowsHitTesting(false)
+            .background {
+                HiddenAirPlayRoutePicker()
+                    .frame(width: 44, height: 44)
             }
-        }
-        .onAppear {
-            monitor.refreshRoute()
-        }
+            .overlay(alignment: .top) {
+                if monitor.isExternalRoute, let name = monitor.deviceName, !name.isEmpty {
+                    Text(name)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.66))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(maxWidth: 180)
+                        .offset(y: 40)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onAppear {
+                monitor.refreshRoute()
+            }
     }
 }
 
