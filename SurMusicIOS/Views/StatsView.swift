@@ -58,6 +58,7 @@ struct StatsView: View {
 
     private struct RankedArtist: Identifiable {
         let id: String
+        let artistId: String?
         let name: String
         let plays: Int
         let artworkURL: URL?
@@ -65,23 +66,24 @@ struct StatsView: View {
     }
 
     private var topArtists: [RankedArtist] {
-        var counts: [String: (name: String, plays: Int, artworkURL: URL?, artworkData: Data?)] = [:]
+        var counts: [String: (artistId: String?, name: String, plays: Int, artworkURL: URL?, artworkData: Data?)] = [:]
         for track in sourceTracks {
             let name = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty, name != "Unknown Artist", name != "Sur Music" else { continue }
             let plays = max(track.playCount, 1)
-            let key = name.lowercased()
+            let key = track.artistId ?? name.lowercased()
             if var existing = counts[key] {
                 existing.plays += plays
+                if existing.artistId == nil { existing.artistId = track.artistId }
                 if existing.artworkURL == nil { existing.artworkURL = track.artworkURL }
                 if existing.artworkData == nil { existing.artworkData = track.artworkData }
                 counts[key] = existing
             } else {
-                counts[key] = (name, plays, track.artworkURL, track.artworkData)
+                counts[key] = (track.artistId, name, plays, track.artworkURL, track.artworkData)
             }
         }
         return counts.map { key, val in
-            RankedArtist(id: key, name: val.name, plays: val.plays, artworkURL: val.artworkURL, artworkData: val.artworkData)
+            RankedArtist(id: key, artistId: val.artistId, name: val.name, plays: val.plays, artworkURL: val.artworkURL, artworkData: val.artworkData)
         }
         .sorted { $0.plays > $1.plays }
     }
@@ -215,7 +217,7 @@ struct StatsView: View {
                                             NavigationLink {
                                                 ArtistDetailView(
                                                     artist: LastWaveOnlineService.OnlineArtist(
-                                                        id: artist.id,
+                                                        id: artist.artistId ?? artist.id,
                                                         name: artist.name,
                                                         subtitle: "\(artist.plays) plays",
                                                         artworkURL: artist.artworkURL
@@ -456,7 +458,7 @@ struct StatsView: View {
         NavigationLink {
             ArtistDetailView(
                 artist: LastWaveOnlineService.OnlineArtist(
-                    id: artist.id,
+                    id: artist.artistId ?? artist.id,
                     name: artist.name,
                     subtitle: "\(artist.plays) plays",
                     artworkURL: artist.artworkURL

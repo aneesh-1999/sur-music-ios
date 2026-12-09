@@ -318,7 +318,7 @@ struct NowPlayingSheet: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         Button {
-                            openArtistPage(for: track.artist)
+                            openArtistPage(for: track)
                         } label: {
                             Text(track.artist)
                                 .font(.subheadline)
@@ -350,7 +350,7 @@ struct NowPlayingSheet: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Button {
-                    openArtistPage(for: track.artist)
+                    openArtistPage(for: track)
                 } label: {
                     Text(track.artist)
                         .font(.subheadline)
@@ -489,7 +489,7 @@ struct NowPlayingSheet: View {
                 if !track.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Button {
                         restartImmersiveTimer()
-                        openArtistPage(for: track.artist)
+                        openArtistPage(for: track)
                     } label: {
                         Label("Go to Artist", systemImage: "music.mic")
                     }
@@ -701,10 +701,24 @@ struct NowPlayingSheet: View {
         .padding(.bottom, 16)
     }
 
-    private func openArtistPage(for artistName: String) {
-        let trimmed = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func openArtistPage(for track: Track) {
+        let trimmed = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         Haptics.light()
+        if let directId = track.artistId, directId.hasPrefix("UC") || directId.hasPrefix("MPLA") {
+            let directArtist = LastWaveOnlineService.OnlineArtist(
+                id: directId,
+                name: track.artists.first?.name ?? trimmed,
+                subtitle: "",
+                artworkURL: track.artworkURL
+            )
+            if let onOpenArtist {
+                onOpenArtist(directArtist)
+            } else {
+                selectedArtistSheet = directArtist
+            }
+            return
+        }
         Task {
             let artists = (try? await LastWaveOnlineService.shared.searchArtists(query: trimmed, limit: 1)) ?? []
             if let artist = artists.first {
@@ -920,7 +934,7 @@ struct NowPlayingSheet: View {
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                             Button {
-                                openArtistPage(for: current.artist)
+                                openArtistPage(for: current)
                             } label: {
                                 Text(current.artist)
                                     .font(.system(size: 19, weight: .regular))

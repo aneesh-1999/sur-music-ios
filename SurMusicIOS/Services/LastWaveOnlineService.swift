@@ -743,6 +743,8 @@ actor LastWaveOnlineService {
                         artworkURL: artist.artworkURL,
                         title: artist.name,
                         artist: artist.name,
+                        artistId: artist.id,
+                        artists: [TrackArtistRef(name: artist.name, id: artist.id)],
                         album: "",
                         duration: 0
                     )
@@ -964,6 +966,8 @@ actor LastWaveOnlineService {
 
         let title = (details["title"] as? String) ?? "Track \(videoId)"
         let artist = (details["author"] as? String) ?? "Unknown Artist"
+        let channelId = details["channelId"] as? String
+        let artistRefs = channelId.map { [TrackArtistRef(name: artist, id: $0)] } ?? []
         let lengthSeconds = Double((details["lengthSeconds"] as? String) ?? "0") ?? 0
 
         var thumbURL: URL?
@@ -979,6 +983,8 @@ actor LastWaveOnlineService {
             artworkURL: thumbURL,
             title: title,
             artist: artist,
+            artistId: channelId,
+            artists: artistRefs,
             album: "Sur Music",
             duration: lengthSeconds
         )
@@ -1838,7 +1844,9 @@ actor LastWaveOnlineService {
 
                 let bylineRuns = (panel["longBylineText"] as? [String: Any])?["runs"] as? [[String: Any]]
                     ?? (panel["shortBylineText"] as? [String: Any])?["runs"] as? [[String: Any]]
-                let artist = bylineRuns?.first?["text"] as? String ?? "Unknown Artist"
+                let artistRefs = extractArtistRefs(from: bylineRuns ?? [])
+                let artist = artistRefs.first?.name ?? (bylineRuns?.first?["text"] as? String) ?? "Unknown Artist"
+                let artistId = artistRefs.first(where: { $0.id != nil })?.id
 
                 let lengthRuns = (panel["lengthText"] as? [String: Any])?["runs"] as? [[String: Any]]
                 let lengthText = lengthRuns?.compactMap { $0["text"] as? String }.joined() ?? ""
@@ -1859,6 +1867,8 @@ actor LastWaveOnlineService {
                     artworkURL: artworkURL,
                     title: title,
                     artist: artist,
+                    artistId: artistId,
+                    artists: artistRefs,
                     album: "Up Next Radio",
                     duration: duration
                 ))
@@ -1931,6 +1941,8 @@ actor LastWaveOnlineService {
         // Extract flexColumns text
         var title = "Unknown Title"
         var artist = "Unknown Artist"
+        var artistId: String?
+        var artistRefs: [TrackArtistRef] = []
         var album = "Sur Music"
         var duration: TimeInterval = 0
 
@@ -1940,10 +1952,17 @@ actor LastWaveOnlineService {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
             }
             if flexColumns.indices.contains(1) {
+                let rawRuns = extractColumnRunObjects(flexColumns[1])
+                let extractedArtists = extractArtistRefs(from: rawRuns)
+                if !extractedArtists.isEmpty {
+                    artistRefs = extractedArtists
+                    artist = extractedArtists.map(\.name).joined(separator: ", ")
+                    artistId = extractedArtists.first(where: { $0.id != nil })?.id
+                }
                 let runs = extractColumnRuns(flexColumns[1])
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty && $0 != "•" && $0 != "·" && $0 != "Song" && $0 != "Video" }
-                if let first = runs.first {
+                if artist == "Unknown Artist", let first = runs.first {
                     artist = first
                 }
                 for item in runs.dropFirst() {
@@ -1982,9 +2001,37 @@ actor LastWaveOnlineService {
             artworkURL: artworkURL,
             title: title.isEmpty ? "Track \(vid)" : title,
             artist: artist,
+            artistId: artistId,
+            artists: artistRefs,
             album: album,
             duration: duration
         )
+    }
+
+    private static func extractColumnRunObjects(_ column: [String: Any]) -> [[String: Any]] {
+        guard let itemRenderer = column["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any]
+                ?? column["musicResponsiveListItemFixedColumnRenderer"] as? [String: Any],
+              let textObj = itemRenderer["text"] as? [String: Any],
+              let runs = textObj["runs"] as? [[String: Any]] else {
+            return []
+        }
+        return runs
+    }
+
+    private static func extractArtistRefs(from runs: [[String: Any]]) -> [TrackArtistRef] {
+        var refs: [TrackArtistRef] = []
+        for run in runs {
+            guard let text = run["text"] as? String else { continue }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed != "•", trimmed != "·", trimmed != "&", trimmed != "," else { continue }
+            if let nav = run["navigationEndpoint"] as? [String: Any],
+               let browse = nav["browseEndpoint"] as? [String: Any],
+               let browseId = browse["browseId"] as? String,
+               (browseId.hasPrefix("UC") || browseId.hasPrefix("MPLA")) {
+                refs.append(TrackArtistRef(name: trimmed, id: browseId))
+            }
+        }
+        return refs
     }
 
     private static func extractColumnRuns(_ column: [String: Any]) -> [String] {

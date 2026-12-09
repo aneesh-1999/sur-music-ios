@@ -1,6 +1,12 @@
 import Foundation
 import UIKit
 
+/// Artist credit with optional YouTube Music browseId (e.g. "UC..." or "MPLA...").
+struct TrackArtistRef: Codable, Hashable, Sendable {
+    let name: String
+    let id: String?
+}
+
 /// Represents a single audio track (local file or online LastWave/InnerTube stream).
 struct Track: Identifiable, Codable, Hashable, Sendable {
     let id: UUID
@@ -10,6 +16,8 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
     var localFileURL: URL?
     var title: String
     var artist: String
+    var artistId: String? = nil
+    var artists: [TrackArtistRef] = []
     var album: String
     var albumArtist: String
     var genre: String
@@ -44,6 +52,8 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
         localFileURL: URL? = nil,
         title: String,
         artist: String = "Unknown Artist",
+        artistId: String? = nil,
+        artists: [TrackArtistRef] = [],
         album: String = "Unknown Album",
         albumArtist: String = "",
         genre: String = "",
@@ -65,6 +75,8 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
         self.localFileURL = localFileURL
         self.title = title
         self.artist = artist
+        self.artistId = artistId
+        self.artists = artists
         self.album = album
         self.albumArtist = albumArtist.isEmpty ? artist : albumArtist
         self.genre = genre
@@ -89,6 +101,8 @@ struct Track: Identifiable, Codable, Hashable, Sendable {
         self.localFileURL = try c.decodeIfPresent(URL.self, forKey: .localFileURL)
         self.title = try c.decode(String.self, forKey: .title)
         self.artist = try c.decodeIfPresent(String.self, forKey: .artist) ?? "Unknown Artist"
+        self.artistId = try c.decodeIfPresent(String.self, forKey: .artistId)
+        self.artists = try c.decodeIfPresent([TrackArtistRef].self, forKey: .artists) ?? []
         self.album = try c.decodeIfPresent(String.self, forKey: .album) ?? "Unknown Album"
         self.albumArtist = try c.decodeIfPresent(String.self, forKey: .albumArtist) ?? self.artist
         self.genre = try c.decodeIfPresent(String.self, forKey: .genre) ?? ""
