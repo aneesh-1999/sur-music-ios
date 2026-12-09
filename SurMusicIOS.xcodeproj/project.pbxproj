@@ -10,6 +10,7 @@
 		011BB35109335A9932CFC5D5 /* CanvasMotionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9BB4293195678CB51B0213D /* CanvasMotionView.swift */; };
 		04E97C444ED05F4DF5CAD178 /* ArtistDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60D9FBA854AD93343DC1CAA /* ArtistDetailView.swift */; };
 		074E0EA6F0B46D187BE7FA7D /* VoiceSearchRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 697254E063FDBF58CC0802D5 /* VoiceSearchRecognizer.swift */; };
+		0A1327D002A8767C6F4D0979 /* ArtistBioService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43A04AED1563E6B4D77C15A2 /* ArtistBioService.swift */; };
 		14A8B67C264A27979977DC86 /* SurMusicIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFFE43A56F443A875D83D58F /* SurMusicIOSApp.swift */; };
 		1728C6BF780A9084744A8D3E /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31FFC2C1322AF3620FFE4B04 /* RootTabView.swift */; };
 		1AF64685F0333C0438C89997 /* EqualizerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 366A4F77995DA9A401F048AA /* EqualizerEngine.swift */; };
@@ -35,6 +36,7 @@
 		D71CE66C51EB423CDEA3C7D1 /* PlaylistImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A62C0975FB42B83B35E93CD /* PlaylistImportService.swift */; };
 		E152E3DA4C104F96B5A478A2 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6BE6FB0E700B1CED36C7C1B /* LibraryView.swift */; };
 		E596EB3749B02B24A4096062 /* SurMusicLoaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A35A3798896201E46D8681E /* SurMusicLoaderView.swift */; };
+		E623FCC87AB64E4C00A4BE72 /* banner.jpeg in Resources */ = {isa = PBXBuildFile; fileRef = EFC12341EC1082B26F88D90C /* banner.jpeg */; };
 		EC334731C3DDE823BB529267 /* AppPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 102A34F528E4FB8E1297EAFC /* AppPreferences.swift */; };
 		ECAAA543EE1C3506ACB2EE31 /* ChromeCollapse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C6731046BB4AB633371D2D8 /* ChromeCollapse.swift */; };
 		ED8C46B3F659786804CD28A1 /* MusicModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 667310324B51FF28FF33F12D /* MusicModels.swift */; };
@@ -53,6 +55,7 @@
 		33E0BBD2512A4D52ADE7E55F /* StatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsView.swift; sourceTree = "<group>"; };
 		366A4F77995DA9A401F048AA /* EqualizerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerEngine.swift; sourceTree = "<group>"; };
 		3A01EAA6B95F69CFEFA5E198 /* ArtworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkView.swift; sourceTree = "<group>"; };
+		43A04AED1563E6B4D77C15A2 /* ArtistBioService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistBioService.swift; sourceTree = "<group>"; };
 		449C5B2614AF850B325E6B99 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		4CE481063A096118A2D13E03 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		577C62797329617616BF3215 /* LyricsKaraokeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsKaraokeView.swift; sourceTree = "<group>"; };
@@ -67,7 +70,7 @@
 		9C6731046BB4AB633371D2D8 /* ChromeCollapse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeCollapse.swift; sourceTree = "<group>"; };
 		A0865AE10EEA32A095B05416 /* LyricShareCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricShareCardView.swift; sourceTree = "<group>"; };
 		B1E1643EF99A8C2D5535BECC /* AudioPlayerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerEngine.swift; sourceTree = "<group>"; };
-		B69890D41280C5383DC33E76 /* SurMusicIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SurMusicIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B69890D41280C5383DC33E76 /* SurMusicIOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SurMusicIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB593A8B584E6B7C3FA5F068 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		C6BE6FB0E700B1CED36C7C1B /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		CBE23AC4D7EDD85FEDA7A275 /* EqualizerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerSheet.swift; sourceTree = "<group>"; };
@@ -75,6 +78,7 @@
 		E1727C5A27D2957DCA73DB0B /* ScrollCollapseModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollCollapseModel.swift; sourceTree = "<group>"; };
 		E60D9FBA854AD93343DC1CAA /* ArtistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistDetailView.swift; sourceTree = "<group>"; };
 		E9BB4293195678CB51B0213D /* CanvasMotionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasMotionView.swift; sourceTree = "<group>"; };
+		EFC12341EC1082B26F88D90C /* banner.jpeg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = banner.jpeg; sourceTree = "<group>"; };
 		EFD8E8F7463F85AD7A33827A /* SyncedVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncedVideoView.swift; sourceTree = "<group>"; };
 		EFFE43A56F443A875D83D58F /* SurMusicIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurMusicIOSApp.swift; sourceTree = "<group>"; };
 		FF5F403902913F501FA00339 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
@@ -136,6 +140,7 @@
 			isa = PBXGroup;
 			children = (
 				87959AC3B5701A21835A3315 /* Assets.xcassets */,
+				EFC12341EC1082B26F88D90C /* banner.jpeg */,
 				BB593A8B584E6B7C3FA5F068 /* Info.plist */,
 				EFFE43A56F443A875D83D58F /* SurMusicIOSApp.swift */,
 				376A0331C9845440066198DC /* Models */,
@@ -149,6 +154,7 @@
 			isa = PBXGroup;
 			children = (
 				102A34F528E4FB8E1297EAFC /* AppPreferences.swift */,
+				43A04AED1563E6B4D77C15A2 /* ArtistBioService.swift */,
 				B1E1643EF99A8C2D5535BECC /* AudioPlayerEngine.swift */,
 				2AF38CDEA843B2BE50CD5C72 /* CanvasService.swift */,
 				9C6731046BB4AB633371D2D8 /* ChromeCollapse.swift */,
@@ -191,6 +197,8 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
 			};
 			buildConfigurationList = 778E4304E8A10F92D66B1553 /* Build configuration list for PBXProject "SurMusicIOS" */;
 			developmentRegion = en;
@@ -217,6 +225,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8E300E6F308B5FF25201B13D /* Assets.xcassets in Resources */,
+				E623FCC87AB64E4C00A4BE72 /* banner.jpeg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -228,6 +237,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				EC334731C3DDE823BB529267 /* AppPreferences.swift in Sources */,
+				0A1327D002A8767C6F4D0979 /* ArtistBioService.swift in Sources */,
 				04E97C444ED05F4DF5CAD178 /* ArtistDetailView.swift in Sources */,
 				BCE1C2F4118DEF600244B871 /* ArtworkPalette.swift in Sources */,
 				231D3109696739B11EA9981D /* ArtworkView.swift in Sources */,
@@ -339,7 +349,6 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				DEVELOPMENT_TEAM = CL8V2D2TDU;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SurMusicIOS/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Sur Music";
@@ -422,7 +431,6 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				DEVELOPMENT_TEAM = CL8V2D2TDU;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SurMusicIOS/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Sur Music";
