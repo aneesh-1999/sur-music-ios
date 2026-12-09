@@ -442,115 +442,98 @@ struct ArtistDetailView: View {
 
     @ViewBuilder
     private func aboutSection(about: LastWaveOnlineService.ArtistAboutInfo) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("About \(artist.name)")
+        let hasBio = !(about.bio ?? "").isEmpty
+        let facts: [String] = [
+            about.artistType,
+            about.origin,
+            about.genres.prefix(2).joined(separator: ", "),
+            about.activeYears,
+            about.subscriberCount
+        ]
+        .compactMap { $0 }
+        .filter { !$0.isEmpty }
+
+        VStack(alignment: .leading, spacing: 10) {
+            Text("About")
                 .font(.title2.weight(.bold))
                 .padding(.horizontal, 20)
 
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 14) {
+            // Photo fills the whole card, with the bio over a gradient (Apple Music style).
+            VStack(alignment: .leading, spacing: 8) {
+                Spacer(minLength: 150)
+
+                if !hasBio {
+                    Text(artist.name)
+                        .font(.title.weight(.bold))
+                        .foregroundStyle(.white)
+                }
+
+                if let bio = about.bio, hasBio {
+                    Text(bio)
+                        .font(.callout)
+                        .lineSpacing(3)
+                        .foregroundStyle(.white.opacity(0.95))
+                        .lineLimit(isBioExpanded ? nil : 4)
+                        .multilineTextAlignment(.leading)
+
+                    Button {
+                        Haptics.selection()
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.88)) {
+                            isBioExpanded.toggle()
+                        }
+                    } label: {
+                        Text(isBioExpanded ? "Less" : "More")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, minHeight: 340, alignment: .bottomLeading)
+            .background {
+                ZStack {
                     ArtworkView(
                         artworkData: topSongs.first?.artworkData,
                         artworkURL: about.imageURL ?? heroArtworkURL,
-                        cornerRadius: 28,
+                        cornerRadius: 0,
                         symbolName: "person.fill"
                     )
-                    .frame(width: 56, height: 56)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(artist.name)
-                            .font(.headline.weight(.bold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        let subtitleParts = [about.artistType, about.origin, about.activeYears]
-                            .compactMap { $0 }
-                            .filter { !$0.isEmpty }
-                        if !subtitleParts.isEmpty {
-                            Text(subtitleParts.joined(separator: " · "))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                    }
-                    Spacer()
-                }
-
-                if let bio = about.bio, !bio.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(bio)
-                            .font(.subheadline)
-                            .foregroundStyle(.primary.opacity(0.9))
-                            .lineSpacing(3)
-                            .lineLimit(isBioExpanded ? nil : 4)
-
-                        Button(isBioExpanded ? "Less" : "More") {
-                            Haptics.selection()
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                                isBioExpanded.toggle()
-                            }
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.surAccent)
-                    }
-                }
-
-                // Small facts grid (origin, genres, subscribers, active years)
-                let facts: [(String, String)] = {
-                    var items: [(String, String)] = []
-                    if let origin = about.origin, !origin.isEmpty {
-                        items.append(("ORIGIN", origin))
-                    }
-                    if !about.genres.isEmpty {
-                        items.append(("GENRE", about.genres.prefix(2).joined(separator: ", ")))
-                    }
-                    if let subs = about.subscriberCount, !subs.isEmpty {
-                        items.append(("SUBSCRIBERS", subs))
-                    }
-                    if let years = about.activeYears, !years.isEmpty {
-                        items.append(("ACTIVE", years))
-                    }
-                    return items
-                }()
-
-                if !facts.isEmpty {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 10) {
-                        ForEach(facts, id: \.0) { label, value in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(label)
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.secondary)
-                                Text(value)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-
-                // Attribution link (required by Wikipedia CC BY-SA 4.0)
-                if let sourceName = about.sourceName {
-                    if let sourceURL = about.sourceURL {
-                        Link(destination: sourceURL) {
-                            HStack(spacing: 4) {
-                                Text("Source: \(sourceName) (CC BY-SA 4.0)")
-                                Image(systemName: "arrow.up.right")
-                            }
-                            .font(.caption)
-                            .foregroundStyle(Color.surAccent)
-                        }
-                    } else {
-                        Text("Source: \(sourceName)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    LinearGradient(
+                        colors: [.clear, .black.opacity(0.25), .black.opacity(0.82)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 }
             }
-            .padding(16)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .padding(.horizontal, 20)
+
+            if !facts.isEmpty {
+                Text(facts.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .padding(.horizontal, 22)
+            }
+
+            if let sourceName = about.sourceName {
+                if let sourceURL = about.sourceURL {
+                    Link(destination: sourceURL) {
+                        Text("Source: \(sourceName) (CC BY-SA 4.0)")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 22)
+                } else {
+                    Text("Source: \(sourceName)")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 22)
+                }
+            }
         }
+        .padding(.top, 8)
     }
 
     private var loadingPlaceholders: some View {
