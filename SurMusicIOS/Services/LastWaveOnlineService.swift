@@ -357,23 +357,83 @@ actor LastWaveOnlineService {
         return Array(Self.parseTwoRowAlbums(from: root).prefix(limit))
     }
 
+    enum ArtistResolutionResult: Sendable {
+        case resolved(OnlineArtist)
+        case ambiguous([OnlineArtist])
+        case notFound
+    }
+
+    private var verifiedArtistCache: [String: OnlineArtist] = [:]
+
+    nonisolated static func normalizeArtistName(_ raw: String) -> String {
+        raw.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    func cacheVerifiedArtistSelection(_ artist: OnlineArtist, for artistName: String) {
+        let key = Self.normalizeArtistName(artistName)
+        guard !key.isEmpty else { return }
+        verifiedArtistCache[key] = artist
+    }
+
+    func resolveVerifiedArtist(for track: Track) async -> ArtistResolutionResult {
+        let primaryName = track.artists.first?.name ?? track.artist
+        let cleanName = primaryName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanName.isEmpty else { return .notFound }
+
+        if let directId = track.artistId, directId.hasPrefix("UC") || directId.hasPrefix("MPLA") {
+            let direct = OnlineArtist(id: directId, name: cleanName, subtitle: "", artworkURL: track.artworkURL)
+            return .resolved(direct)
+        }
+
+        let normTarget = Self.normalizeArtistName(cleanName)
+        if let cached = verifiedArtistCache[normTarget] {
+            return .resolved(cached)
+        }
+
+        guard let candidates = try? await searchArtists(query: cleanName, limit: 8), !candidates.isEmpty else {
+            return .notFound
+        }
+
+        let exactCandidates = candidates.filter {
+            Self.normalizeArtistName($0.name) == normTarget
+        }
+
+        let normTrackTitle = Self.normalizeArtistName(track.title)
+        for candidate in exactCandidates {
+            let page = await fetchArtistPage(artist: candidate)
+            let verified = page.topSongs.contains { song in
+                if let vid = track.videoId, !vid.isEmpty, song.videoId == vid {
+                    return true
+                }
+                return !normTrackTitle.isEmpty && Self.normalizeArtistName(song.title) == normTrackTitle
+            }
+            if verified {
+                verifiedArtistCache[normTarget] = candidate
+                return .resolved(candidate)
+            }
+        }
+
+        return .ambiguous(candidates)
+    }
+
     func fetchArtistPage(artist: OnlineArtist) async -> ArtistPageData {
         await ensureConfig()
         let cleanName = artist.name.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // 1. Resolve a valid UC... channel browseId if artist.id isn't one
-        var targetBrowseId = artist.id.hasPrefix("UC") ? artist.id : nil
+        // 1. Resolve a valid UC... or MPLA... channel browseId if artist.id isn't one (exact normalised match only)
+        var targetBrowseId = (artist.id.hasPrefix("UC") || artist.id.hasPrefix("MPLA")) ? artist.id : nil
         if targetBrowseId == nil, !cleanName.isEmpty {
-            if let matches = try? await searchArtists(query: cleanName, limit: 5) {
+            let normTarget = Self.normalizeArtistName(cleanName)
+            if let cached = verifiedArtistCache[normTarget] {
+                targetBrowseId = cached.id
+            } else if let matches = try? await searchArtists(query: cleanName, limit: 8) {
                 let exact = matches.first {
-                    $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .caseInsensitiveCompare(cleanName) == .orderedSame
+                    Self.normalizeArtistName($0.name) == normTarget
                 }
-                let contains = matches.first {
-                    $0.name.localizedCaseInsensitiveContains(cleanName) ||
-                    cleanName.localizedCaseInsensitiveContains($0.name)
-                }
-                targetBrowseId = (exact ?? contains)?.id
+                targetBrowseId = exact?.id
             }
         }
         let resolvedBrowseId = targetBrowseId ?? artist.id

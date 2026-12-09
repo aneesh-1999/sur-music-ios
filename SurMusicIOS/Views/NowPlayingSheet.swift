@@ -42,6 +42,9 @@ struct NowPlayingSheet: View {
     @State private var showShareLyrics = false
     @State private var selectedArtistSheet: LastWaveOnlineService.OnlineArtist?
     @State private var selectedAlbumSheet: LastWaveOnlineService.OnlineAlbum?
+    @State private var artistChoices: [LastWaveOnlineService.OnlineArtist] = []
+    @State private var artistChoicesSeedName: String = ""
+    @State private var showArtistChooser = false
     @State private var lyricsOffsetVersion: Int = 0
     @State private var historyHapticArmed: Bool = true
 
@@ -223,6 +226,51 @@ struct NowPlayingSheet: View {
             NavigationStack {
                 AlbumDetailView(album: album, library: library, player: player)
             }
+        }
+        .sheet(isPresented: $showArtistChooser) {
+            NavigationStack {
+                List(artistChoices) { candidate in
+                    Button {
+                        Haptics.light()
+                        showArtistChooser = false
+                        Task {
+                            await LastWaveOnlineService.shared.cacheVerifiedArtistSelection(candidate, for: artistChoicesSeedName)
+                        }
+                        if let onOpenArtist {
+                            onOpenArtist(candidate)
+                        } else {
+                            selectedArtistSheet = candidate
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            ArtworkView(artworkURL: candidate.artworkURL, cornerRadius: 24, symbolName: "person.fill")
+                                .frame(width: 48, height: 48)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(candidate.name)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                if !candidate.subtitle.isEmpty {
+                                    Text(candidate.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .navigationTitle("Choose Artist")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { showArtistChooser = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
         .alert("New Playlist", isPresented: $showNewPlaylistAlert) {
             TextField("Playlist Name", text: $newPlaylistName)
@@ -705,29 +753,20 @@ struct NowPlayingSheet: View {
         let trimmed = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         Haptics.light()
-        if let directId = track.artistId, directId.hasPrefix("UC") || directId.hasPrefix("MPLA") {
-            let directArtist = LastWaveOnlineService.OnlineArtist(
-                id: directId,
-                name: track.artists.first?.name ?? trimmed,
-                subtitle: "",
-                artworkURL: track.artworkURL
-            )
-            if let onOpenArtist {
-                onOpenArtist(directArtist)
-            } else {
-                selectedArtistSheet = directArtist
-            }
-            return
-        }
         Task {
-            let artists = (try? await LastWaveOnlineService.shared.searchArtists(query: trimmed, limit: 1)) ?? []
-            if let artist = artists.first {
+            let resolution = await LastWaveOnlineService.shared.resolveVerifiedArtist(for: track)
+            switch resolution {
+            case .resolved(let artist):
                 if let onOpenArtist {
                     onOpenArtist(artist)
                 } else {
                     selectedArtistSheet = artist
                 }
-            } else {
+            case .ambiguous(let candidates):
+                artistChoicesSeedName = track.artists.first?.name ?? trimmed
+                artistChoices = candidates
+                showArtistChooser = true
+            case .notFound:
                 showToast("Artist page unavailable")
             }
         }
