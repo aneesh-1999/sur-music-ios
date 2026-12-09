@@ -37,7 +37,7 @@ struct NowPlayingSheet: View {
     private var modeTransitionAnimation: Animation {
         reduceMotion
             ? .easeInOut(duration: 0.22)
-            : .spring(response: 0.45, dampingFraction: 0.86)
+            : .spring(response: 0.5, dampingFraction: 0.86)
     }
 
     var body: some View {
@@ -60,24 +60,8 @@ struct NowPlayingSheet: View {
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
-                    // Main Content Area
-                    if mode == .lyrics {
-                        LyricsKaraokeView(
-                            track: track,
-                            player: player,
-                            isImmersive: $lyricsImmersive,
-                            isTransitioning: isModeTransitioning,
-                            onUserInteraction: {
-                                restartImmersiveTimer()
-                            }
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 14)))
-                    } else if mode == .queue {
-                        queueStage(current: track)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .transition(.opacity)
-                    } else {
+                    // Main Content Area: ZStack keeps stages mounted with opacity/offset transitions (no if/else insertion)
+                    ZStack {
                         // Artwork or Video stage strictly bounded to available iPhone space
                         VStack(spacing: 10) {
                             GeometryReader { stageGeo in
@@ -106,7 +90,31 @@ struct NowPlayingSheet: View {
                                 }
                             )
                         }
+                        .opacity((mode == .artwork || mode == .video) ? 1 : 0)
+                        .allowsHitTesting(mode == .artwork || mode == .video)
+
+                        // Lyrics stage: fades in from below
+                        LyricsKaraokeView(
+                            track: track,
+                            player: player,
+                            isImmersive: $lyricsImmersive,
+                            isTransitioning: isModeTransitioning,
+                            onUserInteraction: {
+                                restartImmersiveTimer()
+                            }
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .opacity(mode == .lyrics ? 1 : 0)
+                        .offset(y: (mode == .lyrics || reduceMotion) ? 0 : 28)
+                        .allowsHitTesting(mode == .lyrics)
+
+                        // Up Next Queue stage
+                        queueStage(current: track)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .opacity(mode == .queue ? 1 : 0)
+                            .allowsHitTesting(mode == .queue)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     // Track Metadata + Full Transport Controls (shown in Artwork/Video) OR Same Transport (in Lyrics/Queue)
                     if isFullTabMode {
@@ -522,7 +530,7 @@ struct NowPlayingSheet: View {
         } else {
             cancelImmersiveTimer()
         }
-        let delayNs: UInt64 = reduceMotion ? 240_000_000 : 460_000_000
+        let delayNs: UInt64 = reduceMotion ? 240_000_000 : 510_000_000
         modeTransitionTask = Task {
             try? await Task.sleep(nanoseconds: delayNs)
             guard !Task.isCancelled else { return }
