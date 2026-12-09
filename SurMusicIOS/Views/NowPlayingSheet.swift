@@ -953,45 +953,16 @@ struct NowPlayingSheet: View {
                             }
                         }
                         .onDisappear {
+                            if mode == .queue {
+                                Haptics.selection()
+                            }
                             historyHapticArmed = true
                         }
                     }
                 }
 
-                // 2. Current Song Row + 3. Pill Toggles (inside the scrolling list)
+                // 2. Sticky Current Song Header + 3. Pill Toggles (inside the scrolling list)
                 Section {
-                    HStack(spacing: 14) {
-                        ArtworkView(track: current, cornerRadius: 10)
-                            .frame(width: 66, height: 66)
-                            .matchedGeometryEffect(id: "nowPlayingArtwork", in: artworkNamespace, isSource: mode == .queue)
-                            .compositingGroup()
-                            .shadow(color: .black.opacity(0.32), radius: 8, y: 3)
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(current.title)
-                                .font(.system(size: 21, weight: .bold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            Button {
-                                openArtistPage(for: current)
-                            } label: {
-                                Text(current.artist)
-                                    .font(.system(size: 19, weight: .regular))
-                                    .foregroundStyle(.white.opacity(0.65))
-                                    .lineLimit(1)
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        Spacer()
-
-                        favoriteAndMenuButtons(track: current, plainGlyphs: true)
-                    }
-                    .padding(.vertical, 6)
-                    .id("currentSongQueueRow")
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
 
                     // Equal-width capsule pills: Shuffle, Repeat, Autoplay (Music Haptics omitted)
                     HStack(spacing: 12) {
@@ -1041,6 +1012,37 @@ struct NowPlayingSheet: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                } header: {
+                    HStack(spacing: 14) {
+                        ArtworkView(track: current, cornerRadius: 10)
+                            .frame(width: 66, height: 66)
+                            .matchedGeometryEffect(id: "nowPlayingArtwork", in: artworkNamespace, isSource: mode == .queue)
+                            .compositingGroup()
+                            .shadow(color: .black.opacity(0.32), radius: 8, y: 3)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(current.title)
+                                .font(.system(size: 21, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Button {
+                                openArtistPage(for: current)
+                            } label: {
+                                Text(current.artist)
+                                    .font(.system(size: 19, weight: .regular))
+                                    .foregroundStyle(.white.opacity(0.65))
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Spacer()
+
+                        favoriteAndMenuButtons(track: current, plainGlyphs: true)
+                    }
+                    .padding(.vertical, 6)
+                    .textCase(nil)
+                    .id("currentSongQueueRow")
                 }
 
                 // 4. Continue Playing Section + 5. Queue Rows
@@ -1133,15 +1135,23 @@ struct NowPlayingSheet: View {
                 )
             )
             .onAppear {
-                proxy.scrollTo("currentSongQueueRow", anchor: .top)
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    proxy.scrollTo("currentSongQueueRow", anchor: .top)
+                }
             }
             .onChange(of: mode) { _, newMode in
                 if newMode == .queue {
                     historyHapticArmed = false
                     Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 60_000_000)
-                        proxy.scrollTo("currentSongQueueRow", anchor: .top)
-                        try? await Task.sleep(nanoseconds: 120_000_000)
+                        try? await Task.sleep(nanoseconds: 40_000_000)
+                        var tx = Transaction()
+                        tx.disablesAnimations = true
+                        withTransaction(tx) {
+                            proxy.scrollTo("currentSongQueueRow", anchor: .top)
+                        }
+                        try? await Task.sleep(nanoseconds: 140_000_000)
                         historyHapticArmed = true
                     }
                 }
