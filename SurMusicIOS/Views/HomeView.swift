@@ -138,7 +138,7 @@ struct HomeView: View {
                         }
                         .frame(height: 0)
 
-                        LazyVStack(alignment: .leading, spacing: 24) {
+                        LazyVStack(alignment: .leading, spacing: 28) {
                             // 1. Mood Filter Chips
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
@@ -146,62 +146,77 @@ struct HomeView: View {
                                         let active = selectedMood == mood
                                         Button {
                                             Haptics.selection()
-                                            if active {
-                                                selectedMood = nil
-                                                moodTracks = []
-                                            } else {
-                                                selectedMood = mood
+                                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
+                                                if active {
+                                                    selectedMood = nil
+                                                    moodTracks = []
+                                                } else {
+                                                    selectedMood = mood
+                                                }
+                                            }
+                                            if !active {
                                                 Task {
                                                     isLoadingMood = true
-                                                    moodTracks = await LastWaveOnlineService.shared.fetchMoodTracks(mood: mood)
-                                                    isLoadingMood = false
+                                                    let fetched = await LastWaveOnlineService.shared.fetchMoodTracks(mood: mood)
+                                                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                                                        moodTracks = fetched
+                                                        isLoadingMood = false
+                                                    }
                                                 }
                                             }
                                         } label: {
                                             Text(mood)
                                                 .font(.subheadline.weight(.semibold))
-                                                .padding(.horizontal, 15)
+                                                .padding(.horizontal, 16)
                                                 .padding(.vertical, 8)
-                                                .background(active ? Color.surAccent : Color.primary.opacity(0.08), in: Capsule())
+                                                .background(
+                                                    active ? heroPalette.primary : (colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06)),
+                                                    in: Capsule()
+                                                )
                                                 .foregroundStyle(active ? .white : .primary)
                                         }
                                         .buttonStyle(SurPressScaleButtonStyle())
                                     }
                                 }
-                                .padding(.horizontal, 16)
+                                .padding(.horizontal, 20)
                             }
 
-                            // Active Mood Feed
+                            // Active Mood Feed (crossfaded)
                             if let mood = selectedMood {
-                                VStack(alignment: .leading, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 12) {
                                     Text("\(mood) Mix")
-                                        .font(.title3.weight(.bold))
-                                        .padding(.horizontal, 16)
+                                        .font(.title2.weight(.bold))
+                                        .padding(.horizontal, 20)
 
                                     if isLoadingMood {
-                                        SurMusicLoaderView(title: "Curating \(mood)...", compact: true)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 20)
+                                        VStack(spacing: 10) {
+                                            ForEach(0..<4, id: \.self) { _ in
+                                                ShimmerSkeletonRow()
+                                            }
+                                        }
+                                        .padding(.horizontal, 20)
                                     } else {
                                         trackListSection(tracks: Array(moodTracks.prefix(12)))
                                     }
                                 }
+                                .transition(.opacity)
                             }
 
-                            // 2. Featured / Made For You Spotlight Card (Sur Music macOS Hero)
-                            if let spotlight = spotlightTrack {
+                            // 2. Full-Bleed Parallax Hero Card
+                            if selectedMood == nil, let spotlight = spotlightTrack {
                                 let context = personalizedFeed?.topPicksForYou.isEmpty == false
                                     ? (personalizedFeed?.topPicksForYou ?? activeQuickPicks)
                                     : (activeQuickPicks.isEmpty ? trendingTracks : activeQuickPicks)
                                 spotlightHeroCard(
                                     track: spotlight,
                                     context: context,
-                                    badge: isPersonalized ? "MADE FOR YOU" : "LISTEN NOW",
-                                    subtitleNote: isPersonalized && !(personalizedFeed?.primarySeedLabel.isEmpty ?? true)
-                                        ? "Based on \(personalizedFeed?.primarySeedLabel ?? "")"
+                                    badge: isPersonalized ? "TOP PICK FOR YOU" : "FEATURED",
+                                    whyThis: isPersonalized && !(personalizedFeed?.primarySeedLabel.isEmpty ?? true)
+                                        ? "Why this · Because you listen to \(personalizedFeed?.primarySeedLabel ?? "")"
                                         : nil
                                 )
-                                .padding(.horizontal, 16)
+                                .padding(.horizontal, 20)
+                                .transition(.opacity)
                             }
 
                             // 3. Jump Back In
@@ -337,74 +352,89 @@ struct HomeView: View {
         }
     }
 
-    private func spotlightHeroCard(track: Track, context: [Track], badge: String, subtitleNote: String?) -> some View {
+    private func spotlightHeroCard(track: Track, context: [Track], badge: String, whyThis: String?) -> some View {
         Button {
             Haptics.light()
             player.play(track: track, in: context)
         } label: {
-            ZStack(alignment: .bottomLeading) {
-                ArtworkView(track: track, cornerRadius: 22)
-                    .frame(height: 174)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
-                    .blur(radius: 26)
-                    .scaleEffect(1.2)
-                    .overlay(
-                        LinearGradient(
-                            colors: [.black.opacity(0.24), .black.opacity(0.78)],
-                            startPoint: .top,
-                            endPoint: .bottom
+            GeometryReader { geo in
+                let minY = geo.frame(in: .named("homeScroll")).minY
+                let parallax = reduceMotion ? 0 : max(-18, min(18, (minY - 140) * 0.08))
+
+                ZStack(alignment: .bottomLeading) {
+                    ArtworkView(track: track, cornerRadius: 0)
+                        .frame(width: geo.size.width, height: 320)
+                        .offset(y: parallax)
+                        .clipped()
+                        .overlay(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0.15),
+                                    .init(color: heroPalette.primary.opacity(0.32), location: 0.52),
+                                    .init(color: .black.opacity(0.86), location: 1.0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
                         )
-                    )
 
-                HStack(spacing: 14) {
-                    ArtworkView(track: track, cornerRadius: 14)
-                        .frame(width: 96, height: 96)
-                        .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text(badge)
+                                .font(.caption2.weight(.bold))
+                                .tracking(1.1)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(.ultraThinMaterial, in: Capsule())
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(badge)
-                            .font(.caption2.weight(.bold))
-                            .tracking(1.2)
-                            .foregroundStyle(Color.surAccent)
+                            Spacer()
+                        }
 
-                        Text(track.title)
-                            .font(.headline.weight(.bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
+                        Spacer()
 
-                        Text(track.artist)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.82))
-                            .lineLimit(1)
+                        if let whyThis {
+                            Text(whyThis)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.84))
+                                .lineLimit(2)
+                        }
 
-                        if let subtitleNote {
-                            Text(subtitleNote)
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.65))
-                                .lineLimit(1)
+                        HStack(alignment: .bottom, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(track.title)
+                                    .font(.title2.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                Text(track.artist)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.white.opacity(0.82))
+                                    .lineLimit(2)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            Label("Play", systemImage: "play.fill")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .background(.white, in: Capsule())
                         }
                     }
-
-                    Spacer()
-
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 42, height: 42)
-                        .liquidGlassCircle()
+                    .padding(18)
                 }
-                .padding(16)
+                .frame(width: geo.size.width, height: 296)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+                )
+                .shadow(color: heroPalette.primary.opacity(0.22), radius: 18, y: 8)
             }
-            .frame(height: 174)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(.white.opacity(0.2), lineWidth: 0.85)
-            )
-            .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+            .frame(height: 296)
         }
-        .buttonStyle(SurPressScaleButtonStyle())
+        .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.98))
     }
 
     private func madeForYouShelf(mixes: [LastWaveOnlineService.PersonalizedMix]) -> some View {
