@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct HomeView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable var library: MusicLibraryStore
     @Bindable var player: AudioPlayerEngine
     var scrollCollapse: ScrollCollapseModel? = nil
@@ -16,6 +18,8 @@ struct HomeView: View {
     @State private var isLoading = true
     @State private var isLoadingMood = false
     @State private var showProfileSheet = false
+    @State private var headerScrollOffset: CGFloat = 0
+    @State private var heroPalette: ArtworkPalette = .fallback
 
     private let moods = ["Chill", "Workout", "Focus", "Party", "Romance", "Sleep", "Feel Good"]
 
@@ -41,42 +45,53 @@ struct HomeView: View {
             ?? activeQuickPicks.first
             ?? trendingTracks.first
 
+        let collapseFraction = min(1, max(0, -headerScrollOffset / 54.0))
+
         ZStack(alignment: .top) {
-            // Subtle Mac / LastWave-inspired ambient Liquid Glass header glow
-            RadialGradient(
-                colors: [Color.surAccent.opacity(0.22), .clear],
-                center: .topLeading,
-                startRadius: 10,
-                endRadius: 360
+            // Calm, rich ambient backdrop tinted from the current or featured track's ArtworkPalette
+            HomeAmbientBackdrop(
+                palette: heroPalette,
+                colorScheme: colorScheme
             )
-            .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // Pinned Header + Search Bar above ScrollView so taps never compete with scrolling
-                VStack(spacing: 10) {
-                    HStack(alignment: .center, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Home")
-                                .font(.largeTitle.weight(.bold))
+                // Collapsing Header + Pinned Search Pill (20pt side margins)
+                VStack(spacing: 12) {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: collapseFraction > 0.6 ? 0 : 2) {
                             Text(greetingTitle)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .font(collapseFraction > 0.6 ? .headline.weight(.bold) : .title.weight(.bold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.85)
+                                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: collapseFraction > 0.6)
+
+                            if collapseFraction <= 0.6 {
+                                Text("Your music, shaped by what you love")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .transition(.opacity)
+                            }
                         }
 
-                        Spacer()
+                        Spacer(minLength: 8)
 
                         Button {
                             Haptics.light()
                             showProfileSheet = true
                         } label: {
-                            UserAvatarCircleView(avatarData: preferences.userAvatarData, size: 40)
-                                .liquidGlassCircle()
-                                .contentShape(Circle())
+                            UserAvatarCircleView(
+                                avatarData: preferences.userAvatarData,
+                                size: collapseFraction > 0.6 ? 34 : 42
+                            )
+                            .liquidGlassCircle()
+                            .contentShape(Circle())
                         }
                         .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.9))
                     }
 
-                    // Prominent Liquid Glass Search Bar right on Home
+                    // Single rounded Search pill with mic button
                     NavigationLink {
                         SearchView(library: library, player: player)
                     } label: {
@@ -91,22 +106,37 @@ struct HomeView: View {
                             Spacer()
                             Image(systemName: "mic.fill")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Color.surAccent)
+                                .foregroundStyle(heroPalette.primary)
                         }
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 16)
                         .padding(.vertical, 11)
-                        .liquidGlassCapsule()
+                        .background(
+                            colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+                        )
                         .contentShape(Capsule())
                     }
                     .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.98))
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 20)
                 .padding(.top, 6)
                 .padding(.bottom, 10)
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
                         NonLazyScrollSensor(coordinateSpaceName: "homeScroll", model: scrollCollapse)
+                        GeometryReader { offsetGeo in
+                            let y = offsetGeo.frame(in: .named("homeScroll")).minY
+                            Color.clear
+                                .onChange(of: y) { _, newY in
+                                    headerScrollOffset = newY
+                                }
+                        }
+                        .frame(height: 0)
 
                         LazyVStack(alignment: .leading, spacing: 24) {
                             // 1. Mood Filter Chips
@@ -287,6 +317,14 @@ struct HomeView: View {
         }
         .background(Color.surSurfaceBackground)
         .toolbar(.hidden, for: .navigationBar)
+        .task(id: (player.currentTrack ?? spotlightTrack)?.videoId ?? (player.currentTrack ?? spotlightTrack)?.id.uuidString ?? "none") {
+            if let paletteTrack = player.currentTrack ?? spotlightTrack {
+                let extracted = await ArtworkPaletteExtractor.shared.palette(for: paletteTrack)
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) {
+                    heroPalette = extracted
+                }
+            }
+        }
         .task {
             if trendingTracks.isEmpty && quickPicks.isEmpty {
                 await loadHome()
@@ -632,5 +670,39 @@ struct TrackRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.98))
+    }
+}
+
+private struct HomeAmbientBackdrop: View {
+    let palette: ArtworkPalette
+    let colorScheme: ColorScheme
+
+    var body: some View {
+        ZStack {
+            Color.surSurfaceBackground
+
+            RadialGradient(
+                colors: [
+                    palette.primary.opacity(colorScheme == .dark ? 0.24 : 0.14),
+                    palette.secondary.opacity(colorScheme == .dark ? 0.10 : 0.05),
+                    .clear
+                ],
+                center: .topLeading,
+                startRadius: 20,
+                endRadius: 480
+            )
+
+            RadialGradient(
+                colors: [
+                    palette.tertiary.opacity(colorScheme == .dark ? 0.12 : 0.06),
+                    .clear
+                ],
+                center: .topTrailing,
+                startRadius: 10,
+                endRadius: 360
+            )
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }
