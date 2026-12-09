@@ -10,6 +10,7 @@ struct LyricsKaraokeView: View {
     @Bindable var player: AudioPlayerEngine
     @Binding var isImmersive: Bool
     var isTransitioning: Bool = false
+    var offsetVersion: Int = 0
     var onUserInteraction: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -176,6 +177,9 @@ struct LyricsKaraokeView: View {
             timingOffset = AppPreferences.shared.lyricsOffsetMs(for: track) / 1000.0
             result = await LyricsService.shared.fetchLyrics(title: track.title, artist: track.artist, duration: track.duration)
             isLoading = false
+        }
+        .onChange(of: offsetVersion) { _, _ in
+            timingOffset = AppPreferences.shared.lyricsOffsetMs(for: track) / 1000.0
         }
     }
 

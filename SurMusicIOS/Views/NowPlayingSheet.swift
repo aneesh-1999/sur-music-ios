@@ -29,6 +29,11 @@ struct NowPlayingSheet: View {
     @State private var newPlaylistName = ""
     @State private var toastMessage: String?
     @State private var syncedLines: [LyricLine] = []
+    @State private var lyricsResult: LyricsResult?
+    @State private var showShareLyrics = false
+    @State private var selectedArtistSheet: LastWaveOnlineService.OnlineArtist?
+    @State private var selectedAlbumSheet: LastWaveOnlineService.OnlineAlbum?
+    @State private var lyricsOffsetVersion: Int = 0
 
     private var isFullTabMode: Bool {
         mode == .lyrics || mode == .queue
@@ -99,6 +104,7 @@ struct NowPlayingSheet: View {
                             player: player,
                             isImmersive: $lyricsImmersive,
                             isTransitioning: isModeTransitioning,
+                            offsetVersion: lyricsOffsetVersion,
                             onUserInteraction: {
                                 restartImmersiveTimer()
                             }
@@ -159,9 +165,11 @@ struct NowPlayingSheet: View {
                         canvasURL = nil
                     }
 
-                    if let res = await lyricsTask, res.isSynced {
-                        syncedLines = res.lines
+                    if let res = await lyricsTask {
+                        lyricsResult = res
+                        syncedLines = res.isSynced ? res.lines : []
                     } else {
+                        lyricsResult = nil
                         syncedLines = []
                     }
                 }
@@ -173,6 +181,21 @@ struct NowPlayingSheet: View {
         .animation(.interactiveSpring(response: 0.32, dampingFraction: 0.86), value: dragOffsetY)
         .sheet(isPresented: $showEqualizer) {
             EqualizerSheet()
+        }
+        .sheet(isPresented: $showShareLyrics) {
+            if let track = player.currentTrack, let lyricsResult {
+                LyricShareCardView(track: track, lyrics: lyricsResult)
+            }
+        }
+        .sheet(item: $selectedArtistSheet) { artist in
+            NavigationStack {
+                ArtistDetailView(artist: artist, library: library, player: player)
+            }
+        }
+        .sheet(item: $selectedAlbumSheet) { album in
+            NavigationStack {
+                AlbumDetailView(album: album, library: library, player: player)
+            }
         }
         .alert("New Playlist", isPresented: $showNewPlaylistAlert) {
             TextField("Playlist Name", text: $newPlaylistName)
@@ -308,9 +331,10 @@ struct NowPlayingSheet: View {
             .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.85))
 
             Menu {
-                // Add to Playlist submenu (Apple Music style)
+                // Add to Playlist
                 Menu {
                     Button {
+                        restartImmersiveTimer()
                         newPlaylistName = ""
                         showNewPlaylistAlert = true
                     } label: {
@@ -321,6 +345,7 @@ struct NowPlayingSheet: View {
                         Divider()
                         ForEach(library.playlists) { playlist in
                             Button {
+                                restartImmersiveTimer()
                                 Haptics.light()
                                 let stored = track.isOnline ? library.addOnlineTrack(track) : track
                                 library.addTrack(stored.id, toPlaylist: playlist.id)
@@ -331,15 +356,41 @@ struct NowPlayingSheet: View {
                         }
                     }
                 } label: {
-                    Label("Add to a Playlist", systemImage: "text.badge.plus")
+                    Label("Add to Playlist", systemImage: "text.badge.plus")
                 }
 
+                // Add to Library / Remove from Library
+                let libraryTrack = library.tracks.first(where: {
+                    $0.id == track.id || (track.videoId != nil && $0.videoId == track.videoId)
+                })
+                if let libraryTrack {
+                    Button(role: .destructive) {
+                        restartImmersiveTimer()
+                        Haptics.light()
+                        library.removeTrack(id: libraryTrack.id)
+                        showToast("Removed from Library")
+                    } label: {
+                        Label("Remove from Library", systemImage: "trash")
+                    }
+                } else if track.isOnline {
+                    Button {
+                        restartImmersiveTimer()
+                        Haptics.light()
+                        _ = library.addOnlineTrack(track)
+                        showToast("Added to Library")
+                    } label: {
+                        Label("Add to Library", systemImage: "plus")
+                    }
+                }
+
+                // Download
                 if track.isOnline {
                     let isAlreadyDownloaded = library.downloadedTracks.contains(where: { $0.videoId == track.videoId })
                     if isAlreadyDownloaded {
                         Label("Downloaded", systemImage: "checkmark.circle.fill")
                     } else {
                         Button {
+                            restartImmersiveTimer()
                             guard !isDownloadingTrack else { return }
                             Haptics.light()
                             isDownloadingTrack = true
@@ -356,42 +407,124 @@ struct NowPlayingSheet: View {
 
                 Divider()
 
+                // Play Next / Add to Queue
                 Button {
+                    restartImmersiveTimer()
+                    Haptics.light()
+                    player.playNextInQueue(track)
+                    showToast("Playing Next")
+                } label: {
+                    Label("Play Next", systemImage: "text.insert")
+                }
+
+                Button {
+                    restartImmersiveTimer()
+                    Haptics.light()
+                    player.appendToQueue(track)
+                    showToast("Added to Queue")
+                } label: {
+                    Label("Add to Queue", systemImage: "text.append")
+                }
+
+                Divider()
+
+                // Go to Artist / Show Album
+                if !track.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        restartImmersiveTimer()
+                        Haptics.light()
+                        Task {
+                            let artists = (try? await LastWaveOnlineService.shared.searchArtists(query: track.artist, limit: 1)) ?? []
+                            if let artist = artists.first {
+                                selectedArtistSheet = artist
+                            } else {
+                                showToast("Artist page unavailable")
+                            }
+                        }
+                    } label: {
+                        Label("Go to Artist", systemImage: "music.mic")
+                    }
+                }
+
+                let trimmedAlbum = track.album.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmedAlbum.isEmpty && trimmedAlbum != "Unknown Album" {
+                    Button {
+                        restartImmersiveTimer()
+                        Haptics.light()
+                        Task {
+                            let albums = (try? await LastWaveOnlineService.shared.searchAlbums(query: "\(trimmedAlbum) \(track.artist)", limit: 1)) ?? []
+                            if let album = albums.first {
+                                selectedAlbumSheet = album
+                            } else {
+                                showToast("Album page unavailable")
+                            }
+                        }
+                    } label: {
+                        Label("Show Album", systemImage: "square.stack")
+                    }
+                }
+
+                Divider()
+
+                // Share Song
+                let shareItem: String = {
+                    if let vid = track.videoId, !vid.isEmpty {
+                        return "https://music.youtube.com/watch?v=\(vid)"
+                    }
+                    return "\(track.title) — \(track.artist)"
+                }()
+                ShareLink(item: shareItem, subject: Text(track.title), message: Text("\(track.title) — \(track.artist)")) {
+                    Label("Share Song", systemImage: "square.and.arrow.up")
+                }
+
+                // Lyrics-specific actions
+                if mode == .lyrics {
+                    if let lyricsResult, !lyricsResult.lines.isEmpty {
+                        Button {
+                            restartImmersiveTimer()
+                            Haptics.light()
+                            showShareLyrics = true
+                        } label: {
+                            Label("Share Lyrics", systemImage: "quote.bubble")
+                        }
+                    }
+
+                    Menu {
+                        let currentMs = Int(AppPreferences.shared.lyricsOffsetMs(for: track))
+                        Text("Current: \(currentMs >= 0 ? "+" : "")\(currentMs) ms")
+                        Divider()
+                        ForEach([-1000, -500, -250, 0, 250, 500, 1000], id: \.self) { ms in
+                            Button {
+                                restartImmersiveTimer()
+                                Haptics.selection()
+                                if ms == 0 {
+                                    AppPreferences.shared.setLyricsOffsetMs(0, for: track)
+                                } else {
+                                    let next = AppPreferences.shared.lyricsOffsetMs(for: track) + Double(ms)
+                                    AppPreferences.shared.setLyricsOffsetMs(next, for: track)
+                                }
+                                lyricsOffsetVersion += 1
+                            } label: {
+                                if ms == 0 {
+                                    Text("Reset (0 ms)")
+                                } else {
+                                    Text("\(ms > 0 ? "+" : "")\(ms) ms")
+                                }
+                            }
+                        }
+                    } label: {
+                        Label("Lyrics Timing Offset", systemImage: "timer")
+                    }
+                }
+
+                Divider()
+
+                Button {
+                    restartImmersiveTimer()
                     Haptics.light()
                     showEqualizer = true
                 } label: {
                     Label(EqualizerEngine.shared.isEnabled ? "Equalizer (On)" : "Equalizer", systemImage: "slider.vertical.3")
-                }
-
-                Button {
-                    Haptics.selection()
-                    player.toggleShuffle()
-                } label: {
-                    Label(player.isShuffled ? "Shuffle: On" : "Shuffle: Off", systemImage: "shuffle")
-                }
-
-                Button {
-                    Haptics.selection()
-                    player.cycleRepeatMode()
-                } label: {
-                    let repText = player.repeatMode == .off ? "Repeat: Off" : (player.repeatMode == .all ? "Repeat: All" : "Repeat: One")
-                    Label(repText, systemImage: player.repeatMode == .one ? "repeat.1" : "repeat")
-                }
-
-                Menu {
-                    Button("Off") { player.setSleepTimer(minutes: nil) }
-                    Button("End of Track") { player.setStopAfterCurrentTrack() }
-                    ForEach([15, 30, 45, 60], id: \.self) { mins in
-                        Button("\(mins) minutes") { player.setSleepTimer(minutes: mins) }
-                    }
-                    Divider()
-                    ForEach([0.75, 1.0, 1.25, 1.5], id: \.self) { rate in
-                        Button("Speed \(rate, specifier: "%.2gx")") {
-                            player.playbackRate = Float(rate)
-                        }
-                    }
-                } label: {
-                    Label("Sleep Timer & Speed", systemImage: "moon.zzz")
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -401,6 +534,11 @@ struct NowPlayingSheet: View {
                     .background(Color.white.opacity(0.14), in: Circle())
             }
             .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.85))
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    restartImmersiveTimer()
+                }
+            )
         }
     }
 
