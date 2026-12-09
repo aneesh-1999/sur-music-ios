@@ -5,6 +5,7 @@ struct SurMusicLoaderView: View {
     var title: String = "Loading..."
     var compact: Bool = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rotation: Double = 0
     @State private var pulse: Bool = false
 
@@ -54,6 +55,7 @@ struct SurMusicLoaderView: View {
             }
         }
         .onAppear {
+            guard !reduceMotion else { return }
             withAnimation(.linear(duration: 1.35).repeatForever(autoreverses: false)) {
                 rotation = 360
             }
@@ -63,6 +65,7 @@ struct SurMusicLoaderView: View {
 }
 
 struct ShimmerSkeletonRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shimmer = false
 
     var body: some View {
@@ -82,6 +85,7 @@ struct ShimmerSkeletonRow: View {
         }
         .padding(.vertical, 6)
         .onAppear {
+            guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
                 shimmer = true
             }

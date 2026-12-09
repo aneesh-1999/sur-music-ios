@@ -84,6 +84,7 @@ struct MiniPlayerPill: View {
                         .frame(width: 38, height: 38)
                         .contentShape(Circle())
                     }
+                    .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
                     .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.86))
                     .scaleEffect(controlScale)
 
@@ -97,6 +98,7 @@ struct MiniPlayerPill: View {
                             .frame(width: 38, height: 38)
                             .contentShape(Circle())
                     }
+                    .accessibilityLabel("Next Track")
                     .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.86))
                     .scaleEffect(controlScale)
                 }
