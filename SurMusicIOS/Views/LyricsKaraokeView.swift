@@ -26,65 +26,62 @@ struct LyricsKaraokeView: View {
                 SurMusicLoaderView(title: "Fetching Lyrics...", compact: true)
                 Spacer()
             } else if let result, result.isSynced, !result.lines.isEmpty {
+                let effectiveTime = player.currentTime + timingOffset
+                let activeIndex = activeLineIndex(for: effectiveTime, lines: result.lines)
+
                 ZStack(alignment: .bottom) {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying)) { _ in
-                        let effectiveTime = player.livePlaybackTime + timingOffset
-                        let activeIndex = activeLineIndex(for: effectiveTime, lines: result.lines)
+                    ScrollViewReader { proxy in
+                        ScrollView(showsIndicators: false) {
+                            LazyVStack(alignment: .leading, spacing: 20) {
+                                ForEach(Array(result.lines.enumerated()), id: \.element.id) { idx, line in
+                                    let isActive = idx == activeIndex
+                                    let isPast = idx < activeIndex
+                                    let distance = abs(idx - activeIndex)
+                                    let nextTime = nextLineTime(after: idx, in: result.lines)
 
-                        ScrollViewReader { proxy in
-                            ScrollView(showsIndicators: false) {
-                                LazyVStack(alignment: .leading, spacing: 20) {
-                                    ForEach(Array(result.lines.enumerated()), id: \.element.id) { idx, line in
-                                        let isActive = idx == activeIndex
-                                        let isPast = idx < activeIndex
-                                        let distance = abs(idx - activeIndex)
-                                        let nextTime = nextLineTime(after: idx, in: result.lines)
-
-                                        Button {
-                                            Haptics.selection()
-                                            userPausedAutoScroll = false
-                                            onUserInteraction?()
-                                            if let t = line.time {
-                                                player.seek(to: max(0, t - timingOffset))
-                                            }
-                                        } label: {
-                                            lyricRow(
-                                                line: line,
-                                                isActive: isActive,
-                                                isPast: isPast,
-                                                distance: distance,
-                                                effectiveTime: effectiveTime,
-                                                nextLineTime: nextTime
-                                            )
+                                    Button {
+                                        Haptics.selection()
+                                        userPausedAutoScroll = false
+                                        onUserInteraction?()
+                                        if let t = line.time {
+                                            player.seek(to: max(0, t - timingOffset))
                                         }
-                                        .buttonStyle(.plain)
-                                        .id(line.id)
+                                    } label: {
+                                        lyricRow(
+                                            line: line,
+                                            isActive: isActive,
+                                            isPast: isPast,
+                                            distance: distance,
+                                            nextLineTime: nextTime
+                                        )
                                     }
-                                }
-                                .padding(.vertical, 48)
-                            }
-                            .simultaneousGesture(
-                                DragGesture(minimumDistance: 12)
-                                    .onChanged { _ in
-                                        pauseAutoScrollTemporarily()
-                                    }
-                            )
-                            .onChange(of: activeIndex) { _, newIdx in
-                                guard !userPausedAutoScroll, !isTransitioning, result.lines.indices.contains(newIdx) else { return }
-                                withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
-                                    proxy.scrollTo(result.lines[newIdx].id, anchor: .center)
+                                    .buttonStyle(.plain)
+                                    .id(line.id)
                                 }
                             }
-                            .onChange(of: isTransitioning) { wasTransitioning, nowTransitioning in
-                                guard wasTransitioning, !nowTransitioning, !userPausedAutoScroll, result.lines.indices.contains(activeIndex) else { return }
-                                withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
-                                    proxy.scrollTo(result.lines[activeIndex].id, anchor: .center)
+                            .padding(.vertical, 48)
+                        }
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 12)
+                                .onChanged { _ in
+                                    pauseAutoScrollTemporarily()
                                 }
+                        )
+                        .onChange(of: activeIndex) { _, newIdx in
+                            guard !userPausedAutoScroll, !isTransitioning, result.lines.indices.contains(newIdx) else { return }
+                            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
+                                proxy.scrollTo(result.lines[newIdx].id, anchor: .center)
                             }
-                            .onAppear {
-                                if !isTransitioning, result.lines.indices.contains(activeIndex) {
-                                    proxy.scrollTo(result.lines[activeIndex].id, anchor: .center)
-                                }
+                        }
+                        .onChange(of: isTransitioning) { wasTransitioning, nowTransitioning in
+                            guard wasTransitioning, !nowTransitioning, !userPausedAutoScroll, result.lines.indices.contains(activeIndex) else { return }
+                            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
+                                proxy.scrollTo(result.lines[activeIndex].id, anchor: .center)
+                            }
+                        }
+                        .onAppear {
+                            if !isTransitioning, result.lines.indices.contains(activeIndex) {
+                                proxy.scrollTo(result.lines[activeIndex].id, anchor: .center)
                             }
                         }
                     }
@@ -184,7 +181,6 @@ struct LyricsKaraokeView: View {
         isActive: Bool,
         isPast: Bool,
         distance: Int,
-        effectiveTime: TimeInterval,
         nextLineTime: TimeInterval?
     ) -> some View {
         let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -192,32 +188,38 @@ struct LyricsKaraokeView: View {
         if trimmed.isEmpty {
             // Instrumental break indicator (LastWave style)
             if isActive {
-                HStack(spacing: 6) {
-                    ForEach(0..<3, id: \.self) { i in
-                        let pulse = sin(effectiveTime * 3.2 + Double(i) * 0.9) * 0.5 + 0.5
-                        Circle()
-                            .fill(Color.white.opacity(0.4 + pulse * 0.55))
-                            .frame(width: 7, height: 7)
-                            .scaleEffect(0.85 + pulse * 0.25)
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !player.isPlaying || isTransitioning)) { _ in
+                    let effectiveTime = player.livePlaybackTime + timingOffset
+                    HStack(spacing: 6) {
+                        ForEach(0..<3, id: \.self) { i in
+                            let pulse = sin(effectiveTime * 3.2 + Double(i) * 0.9) * 0.5 + 0.5
+                            Circle()
+                                .fill(Color.white.opacity(0.4 + pulse * 0.55))
+                                .frame(width: 7, height: 7)
+                                .scaleEffect(0.85 + pulse * 0.25)
+                        }
                     }
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 EmptyView()
             }
         } else if isActive {
-            activeKaraokeText(line: line, effectiveTime: effectiveTime, nextLineTime: nextLineTime)
-                .font(.system(size: 27, weight: .bold))
-                .lineSpacing(4)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .shadow(color: .white.opacity(0.3), radius: 8, y: 0)
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying || isTransitioning)) { _ in
+                let effectiveTime = player.livePlaybackTime + timingOffset
+                activeKaraokeText(line: line, effectiveTime: effectiveTime, nextLineTime: nextLineTime)
+                    .font(.system(size: 27, weight: .bold))
+                    .lineSpacing(4)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .shadow(color: .white.opacity(0.3), radius: 8, y: 0)
+            }
         } else {
             let alpha: Double = isPast
                 ? max(0.24, 0.36 - Double(distance) * 0.05)
                 : max(0.28, 0.52 - Double(distance) * 0.07)
-            let blurAmount: CGFloat = min(1.5, CGFloat(distance) * 0.38)
+            let blurAmount: CGFloat = distance <= 5 ? min(1.5, CGFloat(distance) * 0.38) : 0
 
             Text(line.text)
                 .font(.system(size: 23, weight: .bold))

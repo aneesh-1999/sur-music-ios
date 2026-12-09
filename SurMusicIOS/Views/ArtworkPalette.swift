@@ -115,7 +115,10 @@ struct FluidArtworkBackdrop: View {
     let palette: ArtworkPalette
     let isPlaying: Bool
     var isLyricsActive: Bool = false
+    var isTransitioning: Bool = false
     var canvasURL: URL?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -125,7 +128,7 @@ struct FluidArtworkBackdrop: View {
             ZStack {
                 Color.black
 
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !isPlaying || isTransitioning || reduceMotion)) { context in
                     let t = context.date.timeIntervalSinceReferenceDate * 0.22
                     let driftX = CGFloat(sin(t * 0.65) * 22.0)
                     let driftY = CGFloat(cos(t * 0.5) * 26.0)
@@ -170,6 +173,7 @@ struct FluidArtworkBackdrop: View {
                             )
                             .blur(radius: 95)
                     }
+                    .drawingGroup()
                 }
 
                 if let canvasURL {

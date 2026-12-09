@@ -48,7 +48,8 @@ struct NowPlayingSheet: View {
                     palette: palette,
                     isPlaying: player.isPlaying && mode != .queue,
                     isLyricsActive: mode == .lyrics,
-                    canvasURL: (mode == .artwork || mode == .lyrics) ? canvasURL : nil
+                    isTransitioning: isModeTransitioning,
+                    canvasURL: (!isModeTransitioning && (mode == .artwork || mode == .lyrics)) ? canvasURL : nil
                 )
                 .ignoresSafeArea()
 
@@ -95,29 +96,15 @@ struct NowPlayingSheet: View {
                             .clipped()
 
                             // Live small lyric line below Artwork / Video (tap to open full Lyrics)
-                            if let lyricLine = activeMiniLyricLine(for: track) {
-                                Button {
+                            MiniLyricLinePill(
+                                track: track,
+                                player: player,
+                                syncedLines: syncedLines,
+                                onTap: {
                                     Haptics.selection()
                                     switchMode(to: .lyrics)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "quote.bubble.fill")
-                                            .font(.caption2)
-                                            .foregroundStyle(.white.opacity(0.65))
-                                        Text(lyricLine)
-                                            .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.white.opacity(0.94))
-                                            .lineLimit(1)
-                                            .id(lyricLine)
-                                            .transition(.opacity)
-                                    }
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 6)
-                                    .background(.white.opacity(0.10), in: Capsule())
                                 }
-                                .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.96))
-                                .animation(.easeInOut(duration: 0.22), value: lyricLine)
-                            }
+                            )
                         }
                     }
 
@@ -420,14 +407,7 @@ struct NowPlayingSheet: View {
 
     private var transportControls: some View {
         VStack(spacing: 12) {
-            WavySeekBar(
-                currentTime: player.currentTime,
-                duration: player.duration,
-                isPlaying: player.isPlaying,
-                palette: palette,
-                onBeginScrub: { player.beginScrubbing() },
-                onEndScrub: { target in player.endScrubbing(at: target) }
-            )
+            NowPlayingSeekBarRow(player: player, palette: palette)
 
             // Clean Apple Music 3-button transport (shared across Now Playing & Lyrics)
             HStack(spacing: 48) {
@@ -528,22 +508,6 @@ struct NowPlayingSheet: View {
         .padding(.horizontal, 18)
         .padding(.top, 2)
         .padding(.bottom, 8)
-    }
-
-    private func activeMiniLyricLine(for track: Track) -> String? {
-        guard !syncedLines.isEmpty else { return nil }
-        let offsetSec = Double(AppPreferences.shared.lyricsOffsetMs(for: track)) / 1000.0
-        let t = player.currentTime + offsetSec
-        var current: String?
-        for line in syncedLines {
-            if let lineTime = line.time, lineTime <= t {
-                current = line.text
-            } else if line.time != nil {
-                break
-            }
-        }
-        let trimmed = current?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? nil : trimmed
     }
 
     private func switchMode(to targetMode: NowPlayingMode) {
@@ -763,6 +727,70 @@ struct NowPlayingSheet: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Isolates `player.currentTime` observation so `NowPlayingSheet` doesn't re-render on every time tick.
+private struct NowPlayingSeekBarRow: View {
+    @Bindable var player: AudioPlayerEngine
+    let palette: ArtworkPalette
+
+    var body: some View {
+        WavySeekBar(
+            currentTime: player.currentTime,
+            duration: player.duration,
+            isPlaying: player.isPlaying,
+            palette: palette,
+            onBeginScrub: { player.beginScrubbing() },
+            onEndScrub: { target in player.endScrubbing(at: target) }
+        )
+    }
+}
+
+/// Isolates `player.currentTime` observation for the mini lyric preview pill below artwork.
+private struct MiniLyricLinePill: View {
+    let track: Track
+    @Bindable var player: AudioPlayerEngine
+    let syncedLines: [LyricLine]
+    var onTap: () -> Void
+
+    private var activeLine: String? {
+        guard !syncedLines.isEmpty else { return nil }
+        let offsetSec = Double(AppPreferences.shared.lyricsOffsetMs(for: track)) / 1000.0
+        let t = player.currentTime + offsetSec
+        var current: String?
+        for line in syncedLines {
+            if let lineTime = line.time, lineTime <= t {
+                current = line.text
+            } else if line.time != nil {
+                break
+            }
+        }
+        let trimmed = current?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    var body: some View {
+        if let lyricLine = activeLine {
+            Button(action: onTap) {
+                HStack(spacing: 6) {
+                    Image(systemName: "quote.bubble.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.65))
+                    Text(lyricLine)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.94))
+                        .lineLimit(1)
+                        .id(lyricLine)
+                        .transition(.opacity)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(.white.opacity(0.10), in: Capsule())
+            }
+            .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.96))
+            .animation(.easeInOut(duration: 0.22), value: lyricLine)
         }
     }
 }
