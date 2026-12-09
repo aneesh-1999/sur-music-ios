@@ -610,8 +610,8 @@ struct NowPlayingSheet: View {
                 Image(systemName: mode == .lyrics ? "quote.bubble.fill" : "quote.bubble")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(mode == .lyrics ? .white : .white.opacity(0.76))
-                    .frame(width: 44, height: 34)
-                    .background(mode == .lyrics ? Color.white.opacity(0.22) : Color.clear, in: Capsule())
+                    .frame(width: 38, height: 38)
+                    .background(mode == .lyrics ? Color.white.opacity(0.24) : Color.clear, in: Circle())
             }
 
             Spacer()
@@ -623,8 +623,8 @@ struct NowPlayingSheet: View {
                 Image(systemName: mode == .video ? "play.tv.fill" : "play.tv")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(mode == .video ? .white : .white.opacity(0.76))
-                    .frame(width: 44, height: 34)
-                    .background(mode == .video ? Color.white.opacity(0.22) : Color.clear, in: Capsule())
+                    .frame(width: 38, height: 38)
+                    .background(mode == .video ? Color.white.opacity(0.24) : Color.clear, in: Circle())
             }
 
             Spacer()
@@ -640,8 +640,8 @@ struct NowPlayingSheet: View {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(mode == .queue ? .white : .white.opacity(0.76))
-                    .frame(width: 44, height: 34)
-                    .background(mode == .queue ? Color.white.opacity(0.22) : Color.clear, in: Capsule())
+                    .frame(width: 38, height: 38)
+                    .background(mode == .queue ? Color.white.opacity(0.24) : Color.clear, in: Circle())
             }
         }
         .padding(.horizontal, 18)
