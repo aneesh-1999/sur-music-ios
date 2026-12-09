@@ -9,9 +9,11 @@ struct ArtistDetailView: View {
     @State private var topSongs: [Track] = []
     @State private var albums: [LastWaveOnlineService.OnlineAlbum] = []
     @State private var relatedArtists: [LastWaveOnlineService.OnlineArtist] = []
+    @State private var aboutInfo: LastWaveOnlineService.ArtistAboutInfo?
     @State private var artistCanvas: CanvasService.CanvasAsset?
     @State private var isLoading = true
     @State private var showAllTopSongs = false
+    @State private var isBioExpanded = false
     @State private var showNavTitle = false
 
     private var heroArtworkURL: URL? {
@@ -230,6 +232,11 @@ struct ArtistDetailView: View {
                             }
                         }
                     }
+
+                    // About Artist Card (shown only when reliable bio or facts exist)
+                    if let about = aboutInfo, hasDisplayableAbout(about) {
+                        aboutSection(about: about)
+                    }
                 }
             }
             .padding(.bottom, player.currentTrack != nil ? 130 : 36)
@@ -288,6 +295,8 @@ struct ArtistDetailView: View {
         }
         .task(id: artist.id) {
             isLoading = true
+            isBioExpanded = false
+            aboutInfo = nil
             artistCanvas = nil
             async let pageTask = LastWaveOnlineService.shared.fetchArtistPage(artist: artist)
             async let canvasTask = CanvasService.shared.fetchArtistCanvas(artist: artist.name)
@@ -295,9 +304,25 @@ struct ArtistDetailView: View {
             topSongs = page.topSongs
             albums = page.albums
             relatedArtists = page.relatedArtists
+            aboutInfo = page.about
             isLoading = false
+
+            // Non-blocking background bio & facts enrichment
+            let aboutTask = Task {
+                await ArtistBioService.shared.fetchAbout(
+                    artist: artist,
+                    existingAbout: page.about,
+                    topSongs: page.topSongs,
+                    albums: page.albums
+                )
+            }
             if AppPreferences.shared.animatedCanvasEnabled, !reduceMotion {
                 artistCanvas = await canvasTask
+            }
+            if let enriched = await aboutTask.value, !Task.isCancelled {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                    aboutInfo = enriched
+                }
             }
         }
     }
@@ -404,6 +429,127 @@ struct ArtistDetailView: View {
                 }
                 .padding(.horizontal, 20)
             }
+        }
+    }
+
+    private func hasDisplayableAbout(_ about: LastWaveOnlineService.ArtistAboutInfo) -> Bool {
+        if let bio = about.bio, !bio.isEmpty { return true }
+        if about.origin != nil || about.subscriberCount != nil || about.activeYears != nil || !about.genres.isEmpty {
+            return true
+        }
+        return false
+    }
+
+    @ViewBuilder
+    private func aboutSection(about: LastWaveOnlineService.ArtistAboutInfo) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("About \(artist.name)")
+                .font(.title2.weight(.bold))
+                .padding(.horizontal, 20)
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    ArtworkView(
+                        artworkData: topSongs.first?.artworkData,
+                        artworkURL: about.imageURL ?? heroArtworkURL,
+                        cornerRadius: 28,
+                        symbolName: "person.fill"
+                    )
+                    .frame(width: 56, height: 56)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(artist.name)
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        let subtitleParts = [about.artistType, about.origin, about.activeYears]
+                            .compactMap { $0 }
+                            .filter { !$0.isEmpty }
+                        if !subtitleParts.isEmpty {
+                            Text(subtitleParts.joined(separator: " · "))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer()
+                }
+
+                if let bio = about.bio, !bio.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(bio)
+                            .font(.subheadline)
+                            .foregroundStyle(.primary.opacity(0.9))
+                            .lineSpacing(3)
+                            .lineLimit(isBioExpanded ? nil : 4)
+
+                        Button(isBioExpanded ? "Less" : "More") {
+                            Haptics.selection()
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                                isBioExpanded.toggle()
+                            }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.surAccent)
+                    }
+                }
+
+                // Small facts grid (origin, genres, subscribers, active years)
+                let facts: [(String, String)] = {
+                    var items: [(String, String)] = []
+                    if let origin = about.origin, !origin.isEmpty {
+                        items.append(("ORIGIN", origin))
+                    }
+                    if !about.genres.isEmpty {
+                        items.append(("GENRE", about.genres.prefix(2).joined(separator: ", ")))
+                    }
+                    if let subs = about.subscriberCount, !subs.isEmpty {
+                        items.append(("SUBSCRIBERS", subs))
+                    }
+                    if let years = about.activeYears, !years.isEmpty {
+                        items.append(("ACTIVE", years))
+                    }
+                    return items
+                }()
+
+                if !facts.isEmpty {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 10) {
+                        ForEach(facts, id: \.0) { label, value in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(label)
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.secondary)
+                                Text(value)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+
+                // Attribution link (required by Wikipedia CC BY-SA 4.0)
+                if let sourceName = about.sourceName {
+                    if let sourceURL = about.sourceURL {
+                        Link(destination: sourceURL) {
+                            HStack(spacing: 4) {
+                                Text("Source: \(sourceName) (CC BY-SA 4.0)")
+                                Image(systemName: "arrow.up.right")
+                            }
+                            .font(.caption)
+                            .foregroundStyle(Color.surAccent)
+                        }
+                    } else {
+                        Text("Source: \(sourceName)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(16)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 20)
         }
     }
 
