@@ -180,15 +180,20 @@ struct NowPlayingSheet: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(
-            UnevenRoundedRectangle(
-                topLeadingRadius: dragOffsetY > 0 ? min(44, 16 + dragOffsetY * 0.14) : 0,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0,
-                topTrailingRadius: dragOffsetY > 0 ? min(44, 16 + dragOffsetY * 0.14) : 0,
-                style: .continuous
-            )
-        )
+        .mask {
+            if dragOffsetY > 0 {
+                UnevenRoundedRectangle(
+                    topLeadingRadius: min(44, 16 + dragOffsetY * 0.14),
+                    bottomLeadingRadius: 0,
+                    bottomTrailingRadius: 0,
+                    topTrailingRadius: min(44, 16 + dragOffsetY * 0.14),
+                    style: .continuous
+                )
+                .ignoresSafeArea()
+            } else {
+                Rectangle().ignoresSafeArea()
+            }
+        }
         .offset(y: dragOffsetY)
         .scaleEffect(dragOffsetY > 0 ? (1.0 - min(0.06, dragOffsetY / 3200.0)) : 1.0, anchor: .bottom)
         .animation(.interactiveSpring(response: 0.32, dampingFraction: 0.86), value: dragOffsetY)
