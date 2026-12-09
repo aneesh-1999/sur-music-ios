@@ -78,6 +78,21 @@ struct NowPlayingSheet: View {
                                     if mode == .video {
                                         SyncedVideoView(track: track, player: player)
                                             .frame(maxWidth: stageGeo.size.width, maxHeight: min(stageGeo.size.height, stageGeo.size.width * 0.78))
+                                            .overlay(alignment: .topTrailing) {
+                                                Button {
+                                                    Haptics.selection()
+                                                    switchMode(to: .artwork)
+                                                } label: {
+                                                    Image(systemName: "photo")
+                                                        .font(.system(size: 14, weight: .semibold))
+                                                        .foregroundStyle(.white)
+                                                        .frame(width: 32, height: 32)
+                                                        .liquidGlassCircle()
+                                                }
+                                                .buttonStyle(SurPressScaleButtonStyle())
+                                                .padding(12)
+                                                .accessibilityLabel("Show Artwork")
+                                            }
                                     } else {
                                         artworkStage(track: track, size: max(180, side))
                                     }
@@ -512,6 +527,20 @@ struct NowPlayingSheet: View {
 
                 Divider()
 
+                // Video / Artwork Toggle (only when video exists)
+                if hasVideo(for: track) {
+                    Button {
+                        restartImmersiveTimer()
+                        Haptics.selection()
+                        switchMode(to: (mode == .video) ? .artwork : .video)
+                    } label: {
+                        Label(
+                            mode == .video ? "Show Artwork" : "Show Video",
+                            systemImage: mode == .video ? "photo" : "play.tv"
+                        )
+                    }
+                }
+
                 // Share Song
                 let shareItem: String = {
                     if let vid = track.videoId, !vid.isEmpty {
@@ -645,7 +674,7 @@ struct NowPlayingSheet: View {
         }
     }
 
-    // MARK: - Bottom Apple Music iOS 27.3 Icon Row
+    // MARK: - Bottom Apple Music 3-Icon Row
 
     private var bottomIconRow: some View {
         HStack {
@@ -656,22 +685,10 @@ struct NowPlayingSheet: View {
                 Image(systemName: mode == .lyrics ? "quote.bubble.fill" : "quote.bubble")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(mode == .lyrics ? .white : .white.opacity(0.76))
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .background(mode == .lyrics ? Color.white.opacity(0.24) : Color.clear, in: Circle())
             }
-
-            Spacer()
-
-            Button {
-                Haptics.selection()
-                switchMode(to: (mode == .video) ? .artwork : .video)
-            } label: {
-                Image(systemName: mode == .video ? "play.tv.fill" : "play.tv")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(mode == .video ? .white : .white.opacity(0.76))
-                    .frame(width: 38, height: 38)
-                    .background(mode == .video ? Color.white.opacity(0.24) : Color.clear, in: Circle())
-            }
+            .accessibilityLabel("Lyrics")
 
             Spacer()
 
@@ -686,13 +703,14 @@ struct NowPlayingSheet: View {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(mode == .queue ? .white : .white.opacity(0.76))
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .background(mode == .queue ? Color.white.opacity(0.24) : Color.clear, in: Circle())
             }
+            .accessibilityLabel("Up Next")
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 24)
         .padding(.top, 2)
-        .padding(.bottom, 8)
+        .padding(.bottom, 18)
     }
 
     private func switchMode(to targetMode: NowPlayingMode) {
@@ -771,9 +789,32 @@ struct NowPlayingSheet: View {
             .background(.white.opacity(0.16), in: Capsule())
     }
 
+    private func hasVideo(for track: Track) -> Bool {
+        if let vid = track.videoId, !vid.isEmpty { return true }
+        if let custom = AppPreferences.shared.customVideoID(for: track), !custom.isEmpty { return true }
+        return false
+    }
+
     private func artworkStage(track: Track, size: CGFloat) -> some View {
         ArtworkView(track: track, cornerRadius: isFullTabMode ? 10 : 16)
             .frame(width: size, height: size)
+            .overlay(alignment: .bottomTrailing) {
+                if hasVideo(for: track) && mode == .artwork {
+                    Button {
+                        Haptics.selection()
+                        switchMode(to: .video)
+                    } label: {
+                        Image(systemName: "play.tv")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .liquidGlassCircle()
+                    }
+                    .buttonStyle(SurPressScaleButtonStyle())
+                    .padding(12)
+                    .accessibilityLabel("Show Video")
+                }
+            }
             .matchedGeometryEffect(id: "nowPlayingArtwork", in: artworkNamespace, isSource: !isFullTabMode)
             .compositingGroup()
             .scaleEffect(player.isPlaying ? 1.0 : 0.88)

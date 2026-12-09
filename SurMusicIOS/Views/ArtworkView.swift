@@ -335,23 +335,32 @@ struct AudioRoutePickerButton: View {
     @State private var monitor = AudioRouteMonitor.shared
 
     var body: some View {
-        VStack(spacing: 2) {
+        ZStack {
             Image(systemName: monitor.iconName)
                 .font(.system(size: 19, weight: .semibold))
-                .frame(width: 38, height: 28)
-
+                .imageScale(.medium)
+                .minimumScaleFactor(0.85)
+                .frame(width: 24, height: 24)
+                .frame(width: 44, height: 44)
+                .foregroundStyle(monitor.isExternalRoute ? .white : .white.opacity(0.76))
+                .allowsHitTesting(false)
+                .background {
+                    HiddenAirPlayRoutePicker()
+                        .frame(width: 44, height: 44)
+                }
+        }
+        .frame(width: 44, height: 44)
+        .overlay(alignment: .top) {
             if monitor.isExternalRoute, let name = monitor.deviceName, !name.isEmpty {
                 Text(name)
                     .font(.caption2.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.68))
                     .lineLimit(1)
-                    .frame(maxWidth: 140)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(maxWidth: 180)
+                    .offset(y: 42)
+                    .allowsHitTesting(false)
             }
-        }
-        .foregroundStyle(monitor.isExternalRoute ? .white : .white.opacity(0.76))
-        .frame(minWidth: 44, minHeight: 38)
-        .allowsHitTesting(false)
-        .background {
-            HiddenAirPlayRoutePicker()
         }
         .onAppear {
             monitor.refreshRoute()
