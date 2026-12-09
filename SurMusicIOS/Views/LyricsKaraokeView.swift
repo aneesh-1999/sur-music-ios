@@ -14,8 +14,9 @@ struct LyricsKaraokeView: View {
     var onUserInteraction: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .title) private var baseActiveSize: CGFloat = 29
-    @ScaledMetric(relativeTo: .title2) private var baseInactiveSize: CGFloat = 24
+    @ScaledMetric(relativeTo: .title) private var baseActiveSize: CGFloat = 32
+    @ScaledMetric(relativeTo: .title2) private var baseInactiveSize: CGFloat = 27
+    @ScaledMetric(relativeTo: .title2) private var plainLyricSize: CGFloat = 24
     @State private var result: LyricsResult?
     @State private var isLoading = true
     @State private var timingOffset: TimeInterval = 0
@@ -36,7 +37,7 @@ struct LyricsKaraokeView: View {
                 ZStack(alignment: .bottom) {
                     ScrollViewReader { proxy in
                         ScrollView(showsIndicators: false) {
-                            LazyVStack(alignment: .leading, spacing: 20) {
+                            LazyVStack(alignment: .leading, spacing: 24) {
                                 ForEach(Array(result.lines.enumerated()), id: \.element.id) { idx, line in
                                     let isActive = idx == activeIndex
                                     let isPast = idx < activeIndex
@@ -124,9 +125,10 @@ struct LyricsKaraokeView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(result.lines) { line in
                             Text(line.text)
-                                .font(.system(size: 22, weight: .bold))
-                                .lineSpacing(3)
-                                .foregroundStyle(.white.opacity(0.9))
+                                .font(.system(size: isImmersive ? plainLyricSize + 3 : plainLyricSize, weight: .bold))
+                                .lineSpacing(4)
+                                .foregroundStyle(.white.opacity(0.92))
+                                .shadow(color: .black.opacity(0.28), radius: 3, y: 1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -201,16 +203,16 @@ struct LyricsKaraokeView: View {
             if isActive {
                 TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !player.isPlaying || isTransitioning || reduceMotion)) { _ in
                     let effectiveTime = player.livePlaybackTime + timingOffset
-                    HStack(spacing: 7) {
+                    HStack(spacing: 8) {
                         ForEach(0..<3, id: \.self) { i in
                             let pulse = reduceMotion ? 0.65 : (sin(effectiveTime * 3.2 + Double(i) * 0.9) * 0.5 + 0.5)
                             Circle()
                                 .fill(Color.white.opacity(0.45 + pulse * 0.55))
-                                .frame(width: 8, height: 8)
+                                .frame(width: 9, height: 9)
                                 .scaleEffect(reduceMotion ? 1.0 : (0.85 + pulse * 0.25))
                         }
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
@@ -224,16 +226,16 @@ struct LyricsKaraokeView: View {
                     .lineSpacing(4)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .scaleEffect(reduceMotion ? 1.0 : 1.02, anchor: .leading)
+                    .scaleEffect(reduceMotion ? 1.0 : 1.03, anchor: .leading)
                     .shadow(color: .black.opacity(0.32), radius: 4, y: 1)
                     .shadow(color: .white.opacity(0.22), radius: 8, y: 0)
             }
             .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: isActive)
         } else {
             let alpha: Double = isPast
-                ? max(0.24, 0.38 - Double(distance) * 0.05)
-                : max(0.30, 0.54 - Double(distance) * 0.07)
-            let blurAmount: CGFloat = (!reduceMotion && distance <= 5) ? min(2.0, CGFloat(distance) * 0.42) : 0
+                ? max(0.20, 0.34 - Double(distance) * 0.05)
+                : max(0.24, 0.50 - Double(distance) * 0.07)
+            let blurAmount: CGFloat = (!reduceMotion && distance <= 5) ? min(2.6, CGFloat(distance) * 0.62) : 0
 
             Text(line.text)
                 .font(.system(size: inactiveFontSize, weight: .bold))
