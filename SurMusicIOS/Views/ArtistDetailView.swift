@@ -5,143 +5,390 @@ struct ArtistDetailView: View {
     @Bindable var library: MusicLibraryStore
     @Bindable var player: AudioPlayerEngine
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var topSongs: [Track] = []
+    @State private var albums: [LastWaveOnlineService.OnlineAlbum] = []
     @State private var relatedArtists: [LastWaveOnlineService.OnlineArtist] = []
     @State private var isLoading = true
+    @State private var showAllTopSongs = false
+    @State private var showNavTitle = false
+
+    private var heroArtworkURL: URL? {
+        artist.artworkURL ?? topSongs.first?.artworkURL
+    }
+
+    private var studioAlbums: [LastWaveOnlineService.OnlineAlbum] {
+        albums.filter {
+            let sub = $0.subtitle.lowercased()
+            return !sub.contains("single") && !sub.contains("ep")
+        }
+    }
+
+    private var singlesAndEPs: [LastWaveOnlineService.OnlineAlbum] {
+        albums.filter {
+            let sub = $0.subtitle.lowercased()
+            return sub.contains("single") || sub.contains("ep")
+        }
+    }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
-                // LastWave-style Hero Artwork Banner
-                ZStack(alignment: .bottom) {
-                    ArtworkView(artworkURL: artist.artworkURL, cornerRadius: 0, symbolName: "person.fill")
-                        .frame(height: 290)
-                        .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 26) {
+                // Stretchy Apple Music Hero Header
+                GeometryReader { geo in
+                    let minY = geo.frame(in: .named("artistScroll")).minY
+                    let pullDown = max(0, minY)
+                    let scrollFade = minY < 0 ? max(0.0, 1.0 + (minY / 240.0)) : 1.0
+
+                    ZStack(alignment: .bottomLeading) {
+                        ArtworkView(
+                            artworkData: topSongs.first?.artworkData,
+                            artworkURL: heroArtworkURL,
+                            cornerRadius: 0,
+                            symbolName: "music.mic"
+                        )
+                        .frame(width: geo.size.width, height: 340 + pullDown)
                         .clipped()
+                        .opacity(scrollFade)
                         .overlay(
                             LinearGradient(
-                                colors: [.clear, Color.surSurfaceBackground.opacity(0.65), Color.surSurfaceBackground],
+                                stops: [
+                                    .init(color: .clear, location: 0.35),
+                                    .init(color: Color.surSurfaceBackground.opacity(0.6), location: 0.78),
+                                    .init(color: Color.surSurfaceBackground, location: 1.0)
+                                ],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
                         )
 
-                    VStack(spacing: 12) {
                         Text(artist.name)
                             .font(.largeTitle.weight(.bold))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-
-                        HStack(spacing: 10) {
-                            Button {
-                                Haptics.medium()
-                                library.toggleFollowArtist(artist)
-                            } label: {
-                                let following = library.isFollowingArtist(artist)
-                                Label(following ? "Following" : "Follow", systemImage: following ? "checkmark" : "plus")
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 18)
-                                    .padding(.vertical, 10)
-                                    .background(following ? Color.surAccent : Color.primary.opacity(0.1), in: Capsule())
-                                    .foregroundStyle(following ? .white : .primary)
-                            }
-                            .buttonStyle(SurPressScaleButtonStyle())
-
-                            if !topSongs.isEmpty {
-                                Button {
-                                    Haptics.light()
-                                    player.play(track: topSongs[0], in: topSongs)
-                                } label: {
-                                    Label("Play", systemImage: "play.fill")
-                                        .font(.subheadline.weight(.semibold))
-                                        .padding(.horizontal, 20)
-                                        .padding(.vertical, 10)
-                                        .background(Color.surAccent, in: Capsule())
-                                        .foregroundStyle(.white)
-                                }
-                                .buttonStyle(SurPressScaleButtonStyle())
-
-                                Button {
-                                    Haptics.light()
-                                    player.playAll(tracks: topSongs, shuffled: true)
-                                } label: {
-                                    Image(systemName: "shuffle")
-                                        .font(.subheadline.weight(.semibold))
-                                        .padding(11)
-                                        .background(Color.primary.opacity(0.1), in: Circle())
-                                        .foregroundStyle(.primary)
-                                }
-                                .buttonStyle(SurPressScaleButtonStyle())
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 16)
+                    }
+                    .offset(y: minY > 0 ? -minY : 0)
+                    .onChange(of: minY) { _, y in
+                        let shouldShow = y < -210
+                        if shouldShow != showNavTitle {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                                showNavTitle = shouldShow
                             }
                         }
                     }
-                    .padding(.bottom, 8)
+                }
+                .frame(height: 340)
+
+                // Play & Shuffle Apple Music Action Buttons
+                if !topSongs.isEmpty {
+                    HStack(spacing: 12) {
+                        Button {
+                            Haptics.light()
+                            player.play(track: topSongs[0], in: topSongs)
+                        } label: {
+                            Label("Play", systemImage: "play.fill")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 46)
+                                .background(Color.surAccent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(SurPressScaleButtonStyle())
+
+                        Button {
+                            Haptics.light()
+                            player.playAll(tracks: topSongs, shuffled: true)
+                        } label: {
+                            Label("Shuffle", systemImage: "shuffle")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 46)
+                                .background(Color.surAccent.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .foregroundStyle(Color.surAccent)
+                        }
+                        .buttonStyle(SurPressScaleButtonStyle())
+                    }
+                    .padding(.horizontal, 20)
                 }
 
                 if isLoading {
-                    SurMusicLoaderView(title: "Loading Catalog...", compact: true)
-                        .padding(.top, 24)
+                    loadingPlaceholders
+                } else if topSongs.isEmpty && albums.isEmpty && relatedArtists.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "music.mic")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                        Text("No catalog items available for \(artist.name)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
                 } else {
+                    // Top Songs (numbered rows, max 5 with See All)
                     if !topSongs.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Top Songs")
-                                .font(.title3.weight(.bold))
-                                .padding(.horizontal)
-
-                            VStack(spacing: 4) {
-                                ForEach(topSongs) { track in
-                                    TrackRowView(track: track, library: library, player: player) {
-                                        player.play(track: track, in: topSongs)
+                        let displayedSongs = showAllTopSongs ? topSongs : Array(topSongs.prefix(5))
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Text("Top Songs")
+                                    .font(.title2.weight(.bold))
+                                Spacer()
+                                if topSongs.count > 5 {
+                                    Button(showAllTopSongs ? "Show Less" : "See All") {
+                                        Haptics.selection()
+                                        withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) {
+                                            showAllTopSongs.toggle()
+                                        }
                                     }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.surAccent)
                                 }
                             }
-                            .padding(.horizontal)
+                            .padding(.horizontal, 20)
+
+                            VStack(spacing: 6) {
+                                ForEach(Array(displayedSongs.enumerated()), id: \.element.id) { index, track in
+                                    numberedSongRow(index: index + 1, track: track)
+                                }
+                            }
+                            .padding(.horizontal, 20)
                         }
                     }
 
+                    // Albums Carousel
+                    if !studioAlbums.isEmpty {
+                        albumCarouselSection(title: "Albums", items: studioAlbums)
+                    }
+
+                    // Singles & EPs Carousel
+                    if !singlesAndEPs.isEmpty {
+                        albumCarouselSection(title: "Singles & EPs", items: singlesAndEPs)
+                    }
+
+                    // Similar Artists Carousel
                     if !relatedArtists.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Similar Artists")
-                                .font(.title3.weight(.bold))
-                                .padding(.horizontal)
+                                .font(.title2.weight(.bold))
+                                .padding(.horizontal, 20)
 
                             ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 14) {
+                                HStack(spacing: 16) {
                                     ForEach(relatedArtists) { rel in
                                         NavigationLink {
                                             ArtistDetailView(artist: rel, library: library, player: player)
                                         } label: {
                                             VStack(spacing: 8) {
-                                                ArtworkView(artworkURL: rel.artworkURL, cornerRadius: 44, symbolName: "person.fill")
-                                                    .frame(width: 88, height: 88)
+                                                ArtworkView(artworkURL: rel.artworkURL, cornerRadius: 48, symbolName: "person.fill")
+                                                    .frame(width: 96, height: 96)
                                                 Text(rel.name)
-                                                    .font(.caption.weight(.semibold))
+                                                    .font(.subheadline.weight(.medium))
                                                     .foregroundStyle(.primary)
                                                     .lineLimit(1)
                                             }
-                                            .frame(width: 88)
+                                            .frame(width: 96)
                                         }
                                         .buttonStyle(SurPressScaleButtonStyle())
                                     }
                                 }
-                                .padding(.horizontal)
+                                .padding(.horizontal, 20)
                             }
                         }
                     }
                 }
             }
-            .padding(.bottom, player.currentTrack != nil ? 130 : 32)
+            .padding(.bottom, player.currentTrack != nil ? 130 : 36)
         }
+        .coordinateSpace(name: "artistScroll")
         .trackChromeScroll(coordinateSpaceName: "artistScroll")
         .ignoresSafeArea(edges: .top)
         .background(Color.surSurfaceBackground)
+        .navigationTitle(showNavTitle ? artist.name : "")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    Haptics.medium()
+                    library.toggleFollowArtist(artist)
+                } label: {
+                    let following = library.isFollowingArtist(artist)
+                    Image(systemName: following ? "star.fill" : "star")
+                        .foregroundStyle(following ? Color.surAccent : .primary)
+                }
+
+                Menu {
+                    let following = library.isFollowingArtist(artist)
+                    Button {
+                        Haptics.medium()
+                        library.toggleFollowArtist(artist)
+                    } label: {
+                        Label(following ? "Unfollow Artist" : "Follow Artist", systemImage: following ? "star.slash" : "star")
+                    }
+
+                    if let first = topSongs.first {
+                        Button {
+                            Haptics.light()
+                            player.playNextInQueue(first)
+                        } label: {
+                            Label("Play Next", systemImage: "text.insert")
+                        }
+
+                        Button {
+                            Haptics.light()
+                            for track in topSongs {
+                                player.appendToQueue(track)
+                            }
+                        } label: {
+                            Label("Add to Queue", systemImage: "text.append")
+                        }
+                    }
+
+                    ShareLink(item: artist.name) {
+                        Label("Share Artist", systemImage: "square.and.arrow.up")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
+        }
+        .task(id: artist.id) {
             isLoading = true
             let page = await LastWaveOnlineService.shared.fetchArtistPage(artist: artist)
             topSongs = page.topSongs
+            albums = page.albums
             relatedArtists = page.relatedArtists
             isLoading = false
         }
+    }
+
+    @ViewBuilder
+    private func numberedSongRow(index: Int, track: Track) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                Haptics.light()
+                player.play(track: track, in: topSongs)
+            } label: {
+                HStack(spacing: 12) {
+                    Text("\(index)")
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, alignment: .center)
+
+                    ArtworkView(track: track, cornerRadius: 8)
+                        .frame(width: 48, height: 48)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        let sub = (track.album.isEmpty || track.album == "Unknown Album") ? track.artist : track.album
+                        Text(sub)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                Button {
+                    Haptics.light()
+                    player.playNextInQueue(track)
+                } label: {
+                    Label("Play Next", systemImage: "text.insert")
+                }
+                Button {
+                    Haptics.light()
+                    player.appendToQueue(track)
+                } label: {
+                    Label("Add to Queue", systemImage: "text.append")
+                }
+                if track.isOnline {
+                    Button {
+                        Haptics.light()
+                        _ = library.addOnlineTrack(track)
+                    } label: {
+                        Label("Add to Library", systemImage: "plus")
+                    }
+                }
+                ShareLink(item: track.videoId.map { "https://music.youtube.com/watch?v=\($0)" } ?? "\(track.title) — \(track.artist)") {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private func albumCarouselSection(title: String, items: [LastWaveOnlineService.OnlineAlbum]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.title2.weight(.bold))
+                .padding(.horizontal, 20)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(items) { album in
+                        NavigationLink {
+                            AlbumDetailView(album: album, library: library, player: player)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ArtworkView(artworkURL: album.artworkURL, cornerRadius: 10, symbolName: "square.stack")
+                                    .frame(width: 152, height: 152)
+                                Text(album.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                if !album.subtitle.isEmpty {
+                                    Text(album.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .frame(width: 152, alignment: .leading)
+                        }
+                        .buttonStyle(SurPressScaleButtonStyle())
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
+    private var loadingPlaceholders: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(0..<5, id: \.self) { _ in
+                HStack(spacing: 12) {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(width: 48, height: 48)
+                    VStack(alignment: .leading, spacing: 6) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(Color.primary.opacity(0.08))
+                            .frame(width: 180, height: 14)
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(Color.primary.opacity(0.05))
+                            .frame(width: 120, height: 12)
+                    }
+                    Spacer()
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .redacted(reason: .placeholder)
     }
 }
