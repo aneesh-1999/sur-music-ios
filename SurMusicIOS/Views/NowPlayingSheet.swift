@@ -603,15 +603,23 @@ struct NowPlayingSheet: View {
 
     private func queueStage(current: Track) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+            // Header with current song + round Shuffle & Repeat buttons
+            HStack(spacing: 12) {
+                ArtworkView(track: current, cornerRadius: 8)
+                    .frame(width: 48, height: 48)
+                    .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Playing Next")
-                        .font(.headline.weight(.bold))
+                    Text(current.title)
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
-                    Text("\(player.upNext.count) upcoming tracks")
+                        .lineLimit(1)
+                    Text(current.artist)
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(1)
                 }
+
                 Spacer()
 
                 Button {
@@ -619,59 +627,52 @@ struct NowPlayingSheet: View {
                     player.toggleShuffle()
                 } label: {
                     Image(systemName: "shuffle")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(player.isShuffled ? .black : .white)
-                        .frame(width: 34, height: 30)
-                        .background(player.isShuffled ? Color.white : Color.white.opacity(0.16), in: Capsule())
+                        .frame(width: 36, height: 36)
+                        .background(player.isShuffled ? Color.white : Color.white.opacity(0.16), in: Circle())
                 }
+                .buttonStyle(SurPressScaleButtonStyle())
 
                 Button {
                     Haptics.selection()
                     player.cycleRepeatMode()
                 } label: {
                     Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(player.repeatMode == .off ? .white : .black)
-                        .frame(width: 34, height: 30)
-                        .background(player.repeatMode == .off ? Color.white.opacity(0.16) : Color.white, in: Capsule())
+                        .frame(width: 36, height: 36)
+                        .background(player.repeatMode == .off ? Color.white.opacity(0.16) : Color.white, in: Circle())
                 }
+                .buttonStyle(SurPressScaleButtonStyle())
+            }
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(palette.primary.opacity(0.24))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
+                    )
+            )
 
+            HStack {
+                Text("Playing Next")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(.white)
+                Spacer()
                 if !player.upNext.isEmpty {
                     Button("Clear") {
                         Haptics.light()
                         player.clearQueue()
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.white.opacity(0.88))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(.white.opacity(0.16), in: Capsule())
                 }
             }
-
-            HStack(spacing: 12) {
-                ArtworkView(track: current, cornerRadius: 8)
-                    .frame(width: 44, height: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(current.title)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(palette.primary)
-                        .lineLimit(1)
-                    Text(current.artist)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
-                }
-                Spacer()
-                Text("NOW")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(palette.primary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(palette.primary.opacity(0.18), in: Capsule())
-            }
-            .padding(10)
-            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             if player.upNext.isEmpty {
                 Spacer()
@@ -690,50 +691,49 @@ struct NowPlayingSheet: View {
                 .frame(maxWidth: .infinity)
                 Spacer()
             } else {
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 6) {
-                        ForEach(Array(player.upNext.enumerated()), id: \.element.id) { idx, item in
+                List {
+                    ForEach(player.upNext) { item in
+                        Button {
+                            Haptics.light()
+                            player.jumpToQueuedTrack(item)
+                        } label: {
                             HStack(spacing: 12) {
-                                Button {
-                                    Haptics.light()
-                                    player.jumpToQueuedTrack(item)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        ArtworkView(track: item, cornerRadius: 8)
-                                            .frame(width: 44, height: 44)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(item.title)
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(.white)
-                                                .lineLimit(1)
-                                            Text(item.artist)
-                                                .font(.caption)
-                                                .foregroundStyle(.white.opacity(0.68))
-                                                .lineLimit(1)
-                                        }
-                                        Spacer()
-                                    }
-                                    .contentShape(Rectangle())
+                                ArtworkView(track: item, cornerRadius: 8)
+                                    .frame(width: 44, height: 44)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Text(item.artist)
+                                        .font(.caption)
+                                        .foregroundStyle(.white.opacity(0.72))
+                                        .lineLimit(1)
                                 }
-                                .buttonStyle(.plain)
-
-                                Button {
-                                    Haptics.selection()
-                                    player.removeFromQueue(at: IndexSet(integer: idx))
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(.white.opacity(0.55))
-                                        .frame(width: 28, height: 28)
-                                }
-                                .buttonStyle(.plain)
+                                Spacer()
+                                Image(systemName: "line.3.horizontal")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.45))
                             }
-                            .padding(.vertical, 6)
-                            .padding(.horizontal, 10)
-                            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.white.opacity(0.06))
+                        .listRowSeparatorTint(.white.opacity(0.12))
+                        .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
+                    }
+                    .onDelete { offsets in
+                        Haptics.selection()
+                        player.removeFromQueue(at: offsets)
+                    }
+                    .onMove { source, destination in
+                        Haptics.selection()
+                        player.moveQueue(from: source, to: destination)
                     }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
     }

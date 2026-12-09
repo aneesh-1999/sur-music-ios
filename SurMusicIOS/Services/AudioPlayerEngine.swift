@@ -551,6 +551,10 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         upNext.remove(atOffsets: offsets)
     }
 
+    func moveQueue(from source: IndexSet, to destination: Int) {
+        upNext.move(fromOffsets: source, toOffset: destination)
+    }
+
     func clearQueue() {
         upNext.removeAll()
     }
