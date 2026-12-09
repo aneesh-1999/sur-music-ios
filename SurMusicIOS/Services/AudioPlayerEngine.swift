@@ -559,6 +559,10 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         upNext.removeAll()
     }
 
+    func clearHistory() {
+        history.removeAll()
+    }
+
     func jumpToQueuedTrack(_ track: Track) {
         guard let idx = upNext.firstIndex(where: { $0.id == track.id }) else { return }
         if let current = currentTrack {

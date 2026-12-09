@@ -732,139 +732,229 @@ struct NowPlayingSheet: View {
             .animation(.spring(response: 0.42, dampingFraction: 0.78), value: player.isPlaying)
     }
 
+    private var historyTracks: [Track] {
+        var seen = Set<String>()
+        var combined: [Track] = []
+        for t in (player.history.reversed() + library.recentlyPlayed) {
+            let key = t.videoId ?? t.id.uuidString
+            if t.id != player.currentTrack?.id, t.videoId != player.currentTrack?.videoId, seen.insert(key).inserted {
+                combined.append(t)
+                if combined.count >= 30 { break }
+            }
+        }
+        return combined
+    }
+
     private func queueStage(current: Track) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Header with current song + round Shuffle & Repeat buttons
-            HStack(spacing: 12) {
-                ArtworkView(track: current, cornerRadius: 8)
-                    .frame(width: 48, height: 48)
-                    .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+        let historyItems = historyTracks
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(current.title)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text(current.artist)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
+        return VStack(alignment: .leading, spacing: 12) {
+            // Apple Music-style pill/round toggle row: Shuffle, Repeat, Autoplay (Infinity)
+            HStack(spacing: 10) {
                 Button {
                     Haptics.selection()
                     player.toggleShuffle()
                 } label: {
                     Image(systemName: "shuffle")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(player.isShuffled ? .black : .white)
-                        .frame(width: 36, height: 36)
-                        .background(player.isShuffled ? Color.white : Color.white.opacity(0.16), in: Circle())
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(player.isShuffled ? Color.white : Color.white.opacity(0.14), in: Capsule())
                 }
                 .buttonStyle(SurPressScaleButtonStyle())
+                .accessibilityLabel("Shuffle")
 
                 Button {
                     Haptics.selection()
                     player.cycleRepeatMode()
                 } label: {
                     Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(player.repeatMode == .off ? .white : .black)
-                        .frame(width: 36, height: 36)
-                        .background(player.repeatMode == .off ? Color.white.opacity(0.16) : Color.white, in: Circle())
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(player.repeatMode == .off ? Color.white.opacity(0.14) : Color.white, in: Capsule())
                 }
                 .buttonStyle(SurPressScaleButtonStyle())
-            }
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(palette.primary.opacity(0.24))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
-                    )
-            )
+                .accessibilityLabel("Repeat")
 
-            HStack {
-                Text("Playing Next")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.white)
-                Spacer()
-                if !player.upNext.isEmpty {
-                    Button("Clear") {
-                        Haptics.light()
-                        player.clearQueue()
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.88))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.white.opacity(0.16), in: Capsule())
+                Button {
+                    Haptics.selection()
+                    player.autoPlayRelated.toggle()
+                } label: {
+                    Image(systemName: "infinity")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(player.autoPlayRelated ? .black : .white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(player.autoPlayRelated ? Color.white : Color.white.opacity(0.14), in: Capsule())
                 }
+                .buttonStyle(SurPressScaleButtonStyle())
+                .accessibilityLabel("Autoplay")
             }
 
-            if player.upNext.isEmpty {
-                Spacer()
-                VStack(spacing: 8) {
-                    Image(systemName: "text.line.first.and.arrowtriangle.forward")
-                        .font(.title2)
-                        .foregroundStyle(.white.opacity(0.55))
-                    Text("Up Next is empty")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                    Text("Use Play Next from any track menu to build your queue.")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.6))
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                Spacer()
-            } else {
+            ScrollViewReader { proxy in
                 List {
-                    ForEach(player.upNext) { item in
-                        Button {
-                            Haptics.light()
-                            player.jumpToQueuedTrack(item)
-                        } label: {
-                            HStack(spacing: 12) {
-                                ArtworkView(track: item, cornerRadius: 8)
-                                    .frame(width: 44, height: 44)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.white)
-                                        .lineLimit(1)
-                                    Text(item.artist)
-                                        .font(.caption)
-                                        .foregroundStyle(.white.opacity(0.72))
-                                        .lineLimit(1)
+                    if !historyItems.isEmpty {
+                        Section {
+                            ForEach(historyItems) { item in
+                                Button {
+                                    Haptics.light()
+                                    player.play(track: item, in: historyItems)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        ArtworkView(track: item, cornerRadius: 6)
+                                            .frame(width: 44, height: 44)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.title)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.white.opacity(0.9))
+                                                .lineLimit(1)
+                                            Text(item.artist)
+                                                .font(.caption)
+                                                .foregroundStyle(.white.opacity(0.65))
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                    }
+                                    .contentShape(Rectangle())
                                 }
-                                Spacer()
-                                Image(systemName: "line.3.horizontal")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.45))
+                                .buttonStyle(.plain)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparatorTint(.white.opacity(0.1))
+                                .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
                             }
-                            .contentShape(Rectangle())
+                        } header: {
+                            HStack {
+                                Text("History")
+                                    .font(.headline.weight(.bold))
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                Button("Clear") {
+                                    Haptics.light()
+                                    player.clearHistory()
+                                    library.clearRecentlyPlayed()
+                                }
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.7))
+                            }
+                            .textCase(nil)
                         }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Color.white.opacity(0.06))
-                        .listRowSeparatorTint(.white.opacity(0.12))
-                        .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
                     }
-                    .onDelete { offsets in
-                        Haptics.selection()
-                        player.removeFromQueue(at: offsets)
-                    }
-                    .onMove { source, destination in
-                        Haptics.selection()
-                        player.moveQueue(from: source, to: destination)
+
+                    Section {
+                        // Highlighted Currently Playing row
+                        HStack(spacing: 12) {
+                            ArtworkView(track: current, cornerRadius: 6)
+                                .frame(width: 44, height: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(current.title)
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(palette.primary)
+                                    .lineLimit(1)
+                                Text(current.artist)
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.75))
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "waveform")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(palette.primary)
+                        }
+                        .padding(.vertical, 4)
+                        .listRowBackground(palette.primary.opacity(0.16))
+                        .listRowSeparatorTint(.white.opacity(0.1))
+                        .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+
+                        if player.upNext.isEmpty {
+                            VStack(spacing: 6) {
+                                Text("Up Next is empty")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.85))
+                                Text("Use Play Next or Add to Queue from any song menu.")
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.6))
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                        } else {
+                            ForEach(player.upNext) { item in
+                                Button {
+                                    Haptics.light()
+                                    player.jumpToQueuedTrack(item)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        ArtworkView(track: item, cornerRadius: 6)
+                                            .frame(width: 44, height: 44)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.title)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.white)
+                                                .lineLimit(1)
+                                            Text(item.artist)
+                                                .font(.caption)
+                                                .foregroundStyle(.white.opacity(0.68))
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "line.3.horizontal")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(.white.opacity(0.42))
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparatorTint(.white.opacity(0.1))
+                                .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
+                            }
+                            .onDelete { offsets in
+                                Haptics.selection()
+                                player.removeFromQueue(at: offsets)
+                            }
+                            .onMove { source, destination in
+                                Haptics.selection()
+                                player.moveQueue(from: source, to: destination)
+                            }
+                        }
+                    } header: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Continue Playing")
+                                    .font(.headline.weight(.bold))
+                                    .foregroundStyle(.white)
+                                if !current.artist.isEmpty {
+                                    Text("From \(current.artist)")
+                                        .font(.caption)
+                                        .foregroundStyle(.white.opacity(0.65))
+                                }
+                            }
+                            Spacer()
+                            if !player.upNext.isEmpty {
+                                Button("Clear") {
+                                    Haptics.light()
+                                    player.clearQueue()
+                                }
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.7))
+                            }
+                        }
+                        .textCase(nil)
+                        .id("continuePlayingSection")
                     }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .onChange(of: mode) { _, newMode in
+                    if newMode == .queue {
+                        proxy.scrollTo("continuePlayingSection", anchor: .top)
+                    }
+                }
             }
         }
     }
