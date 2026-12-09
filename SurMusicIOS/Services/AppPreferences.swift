@@ -112,6 +112,13 @@ final class AppPreferences {
         static let lastPlaybackTime = "surmusic.lastPlaybackTime"
         static let customVideoIDs = "surmusic.customVideoIDs"
         static let userAvatarData = "surmusic.userAvatarData"
+        static let wavySeekBarEnabled = "surmusic.wavySeekBarEnabled"
+    }
+
+    var wavySeekBarEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(wavySeekBarEnabled, forKey: Keys.wavySeekBarEnabled)
+        }
     }
 
     var lyricsAutoScroll: Bool {
@@ -313,5 +320,6 @@ final class AppPreferences {
         self.lastPlaybackTime = UserDefaults.standard.double(forKey: Keys.lastPlaybackTime)
         self.customVideoIDs = UserDefaults.standard.dictionary(forKey: Keys.customVideoIDs) as? [String: String] ?? [:]
         self.userAvatarData = UserDefaults.standard.data(forKey: Keys.userAvatarData)
+        self.wavySeekBarEnabled = UserDefaults.standard.bool(forKey: Keys.wavySeekBarEnabled)
     }
 }

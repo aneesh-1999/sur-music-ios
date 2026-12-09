@@ -293,6 +293,13 @@ struct SettingsView: View {
                                 isOn: $preferences.animatedCanvasEnabled
                             )
                             Divider().padding(.leading, 56)
+                            settingsToggleRow(
+                                icon: "waveform.path",
+                                tint: .purple,
+                                title: "Wavy Seek Bar",
+                                isOn: $preferences.wavySeekBarEnabled
+                            )
+                            Divider().padding(.leading, 56)
 
                             HStack(spacing: 12) {
                                 settingsIconBadge("textformat.size", tint: .teal)
