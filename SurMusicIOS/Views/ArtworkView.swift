@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import AVKit
+import AVFoundation
 
 extension Color {
     @MainActor
@@ -202,18 +203,167 @@ struct ArtworkView: View {
 /// Native iOS AirPlay & Bluetooth audio output route picker.
 struct AirPlayRoutePicker: UIViewRepresentable {
     var tintColor: UIColor = .white
+    var activeTintColor: UIColor = UIColor(Color.surAccent)
 
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
         picker.tintColor = tintColor
-        picker.activeTintColor = UIColor(Color.surAccent)
+        picker.activeTintColor = activeTintColor
         picker.prioritizesVideoDevices = false
         return picker
     }
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
         uiView.tintColor = tintColor
-        uiView.activeTintColor = UIColor(Color.surAccent)
+        uiView.activeTintColor = activeTintColor
+    }
+}
+
+/// Tracks the active iOS audio output route (AirPods, Bluetooth earbuds, headphones, AirPlay, or speaker).
+@MainActor
+@Observable
+final class AudioRouteMonitor {
+    static let shared = AudioRouteMonitor()
+
+    private(set) var iconName: String = "airplayaudio"
+    private(set) var deviceName: String?
+    private(set) var isExternalRoute: Bool = false
+
+    @ObservationIgnored private var routeObserver: NSObjectProtocol?
+
+    private init() {
+        refreshRoute()
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshRoute()
+            }
+        }
+    }
+
+    func refreshRoute() {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        guard let output = outputs.first else {
+            iconName = "airplayaudio"
+            deviceName = nil
+            isExternalRoute = false
+            return
+        }
+
+        let name = output.portName
+        let lower = name.lowercased()
+
+        switch output.portType {
+        case .bluetoothA2DP, .bluetoothHFP, .bluetoothLE:
+            isExternalRoute = true
+            deviceName = name
+            if lower.contains("airpods max") {
+                iconName = "airpodsmax"
+            } else if lower.contains("airpods pro") {
+                iconName = "airpodspro"
+            } else {
+                iconName = "airpods"
+            }
+        case .headphones, .usbAudio:
+            isExternalRoute = true
+            deviceName = name
+            iconName = "headphones"
+        case .airPlay:
+            isExternalRoute = true
+            deviceName = name
+            if lower.contains("speaker") || lower.contains("homepod") || lower.contains("sonos") {
+                iconName = "hifispeaker"
+            } else {
+                iconName = "airplayaudio"
+            }
+        case .lineOut:
+            isExternalRoute = true
+            deviceName = name
+            iconName = "hifispeaker"
+        default:
+            isExternalRoute = false
+            deviceName = nil
+            iconName = "airplayaudio"
+        }
+    }
+}
+
+/// Full-bounds transparent AVRoutePickerView container so every pixel of a custom
+/// SwiftUI route button triggers the native iOS AirPlay / Bluetooth route sheet.
+private final class FullBoundsRoutePickerView: UIView {
+    let picker = AVRoutePickerView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        picker.tintColor = .clear
+        picker.activeTintColor = .clear
+        picker.backgroundColor = .clear
+        picker.prioritizesVideoDevices = false
+        addSubview(picker)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        picker.frame = bounds
+        for subview in picker.subviews {
+            subview.frame = bounds
+        }
+    }
+}
+
+private struct HiddenAirPlayRoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> FullBoundsRoutePickerView {
+        FullBoundsRoutePickerView()
+    }
+
+    func updateUIView(_ uiView: FullBoundsRoutePickerView, context: Context) {
+        uiView.picker.tintColor = .clear
+        uiView.picker.activeTintColor = .clear
+    }
+}
+
+/// Apple Music-style route picker button that shows connected AirPods/earbuds icon & name.
+struct AudioRoutePickerButton: View {
+    @State private var monitor = AudioRouteMonitor.shared
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            if monitor.isExternalRoute, let name = monitor.deviceName, !name.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: monitor.iconName)
+                        .font(.system(size: 17, weight: .semibold))
+                    Text(name)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: 112)
+                .padding(.horizontal, 10)
+            }
+
+            Image(systemName: monitor.iconName)
+                .font(.system(size: monitor.isExternalRoute ? 17 : 19, weight: .semibold))
+                .padding(.horizontal, monitor.isExternalRoute ? 8 : 0)
+        }
+        .foregroundStyle(monitor.isExternalRoute ? .white : .white.opacity(0.76))
+        .frame(minWidth: 44, minHeight: 34)
+        .background(
+            monitor.isExternalRoute ? Color.white.opacity(0.16) : Color.clear,
+            in: Capsule()
+        )
+        .overlay {
+            HiddenAirPlayRoutePicker()
+        }
+        .onAppear {
+            monitor.refreshRoute()
+        }
     }
 }
 

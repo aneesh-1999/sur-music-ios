@@ -9,11 +9,16 @@ enum NowPlayingMode: String, CaseIterable {
 
 struct NowPlayingSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var artworkNamespace
     @Bindable var library: MusicLibraryStore
     @Bindable var player: AudioPlayerEngine
 
     @State private var mode: NowPlayingMode = .artwork
     @State private var lyricsImmersive = false
+    @State private var immersiveTimerTask: Task<Void, Never>?
+    @State private var isModeTransitioning = false
+    @State private var modeTransitionTask: Task<Void, Never>?
     @State private var showEqualizer = false
     @State private var canvasURL: URL?
     @State private var palette: ArtworkPalette = .fallback
@@ -27,6 +32,12 @@ struct NowPlayingSheet: View {
 
     private var isFullTabMode: Bool {
         mode == .lyrics || mode == .queue
+    }
+
+    private var modeTransitionAnimation: Animation {
+        reduceMotion
+            ? .easeInOut(duration: 0.22)
+            : .spring(response: 0.45, dampingFraction: 0.86)
     }
 
     var body: some View {
@@ -53,10 +64,14 @@ struct NowPlayingSheet: View {
                         LyricsKaraokeView(
                             track: track,
                             player: player,
-                            isImmersive: $lyricsImmersive
+                            isImmersive: $lyricsImmersive,
+                            isTransitioning: isModeTransitioning,
+                            onUserInteraction: {
+                                restartImmersiveTimer()
+                            }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .transition(.opacity)
+                        .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 14)))
                     } else if mode == .queue {
                         queueStage(current: track)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,10 +98,7 @@ struct NowPlayingSheet: View {
                             if let lyricLine = activeMiniLyricLine(for: track) {
                                 Button {
                                     Haptics.selection()
-                                    withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
-                                        mode = .lyrics
-                                        lyricsImmersive = false
-                                    }
+                                    switchMode(to: .lyrics)
                                 } label: {
                                     HStack(spacing: 6) {
                                         Image(systemName: "quote.bubble.fill")
@@ -109,24 +121,38 @@ struct NowPlayingSheet: View {
                         }
                     }
 
-                    // Track Metadata + Full Transport Controls (shown in Artwork/Video) OR Compact Mini Transport (in Lyrics/Queue)
+                    // Track Metadata + Full Transport Controls (shown in Artwork/Video) OR Same Transport (in Lyrics/Queue)
                     if isFullTabMode {
                         if !(mode == .lyrics && lyricsImmersive) {
-                            compactLyricsTransport
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                            transportControls
+                                .transition(.opacity)
                         }
                     } else {
                         fullNowPlayingControls(track: track)
+                            .transition(.opacity)
                     }
 
                     // Bottom Apple Music Icon Row (always visible unless immersive fullscreen lyrics is active)
                     if !(mode == .lyrics && lyricsImmersive) {
                         bottomIconRow
+                            .transition(.opacity)
                     }
                 }
                 .padding(.horizontal, 20)
-                .animation(.spring(response: 0.34, dampingFraction: 0.85), value: mode)
-                .animation(.spring(response: 0.3, dampingFraction: 0.85), value: lyricsImmersive)
+                .statusBarHidden(mode == .lyrics && lyricsImmersive)
+                .persistentSystemOverlays(mode == .lyrics && lyricsImmersive ? .hidden : .automatic)
+                .onChange(of: track.id) { _, _ in
+                    if mode == .lyrics {
+                        withAnimation(modeTransitionAnimation) {
+                            lyricsImmersive = false
+                        }
+                        restartImmersiveTimer()
+                    }
+                }
+                .onDisappear {
+                    cancelImmersiveTimer()
+                    modeTransitionTask?.cancel()
+                }
                 .task(id: track.videoId ?? track.id.uuidString) {
                     palette = await ArtworkPaletteExtractor.shared.palette(for: track)
                     async let canvasTask = CanvasService.shared.fetchSongCanvas(title: track.title, artist: track.artist, album: track.album)
@@ -188,11 +214,8 @@ struct NowPlayingSheet: View {
                 .onEnded { value in
                     if value.translation.height > 110 || value.predictedEndTranslation.height > 240 {
                         if isFullTabMode {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
-                                dragOffsetY = 0
-                                mode = .artwork
-                                lyricsImmersive = false
-                            }
+                            dragOffsetY = 0
+                            switchMode(to: .artwork)
                         } else {
                             dismiss()
                         }
@@ -220,17 +243,16 @@ struct NowPlayingSheet: View {
                 HStack(spacing: 12) {
                     Button {
                         Haptics.light()
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
-                            mode = .artwork
-                            lyricsImmersive = false
-                        }
+                        switchMode(to: .artwork)
                     } label: {
                         glassCircleIcon("chevron.left", size: 15, weight: .bold)
                     }
                     .buttonStyle(SurPressScaleButtonStyle())
 
-                    ArtworkView(track: track, cornerRadius: 8)
+                    ArtworkView(track: track, cornerRadius: isFullTabMode ? 8 : 16)
                         .frame(width: 42, height: 42)
+                        .matchedGeometryEffect(id: "nowPlayingArtwork", in: artworkNamespace, isSource: isFullTabMode)
+                        .compositingGroup()
                         .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -255,16 +277,6 @@ struct NowPlayingSheet: View {
                         glassCircleIcon(fav ? "star.fill" : "star", size: 15, tint: fav ? palette.primary : .white)
                     }
                     .buttonStyle(SurPressScaleButtonStyle())
-
-                    if mode == .lyrics {
-                        Button {
-                            Haptics.selection()
-                            withAnimation { lyricsImmersive = true }
-                        } label: {
-                            glassCircleIcon("arrow.up.left.and.arrow.down.right", size: 13, weight: .bold)
-                        }
-                        .buttonStyle(SurPressScaleButtonStyle())
-                    }
                 }
             } else {
                 // Clean Apple Music iOS 26/27: grabber only, no extra top circles
@@ -401,69 +413,13 @@ struct NowPlayingSheet: View {
             .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.85))
         }
 
-        WavySeekBar(
-            currentTime: player.currentTime,
-            duration: player.duration,
-            isPlaying: player.isPlaying,
-            palette: palette,
-            onBeginScrub: { player.beginScrubbing() },
-            onEndScrub: { target in player.endScrubbing(at: target) }
-        )
-
-        // Clean Apple Music iOS 26/27 3-button transport (no boxes or circles)
-        HStack(spacing: 48) {
-            Button {
-                Haptics.light()
-                player.playPrevious()
-            } label: {
-                Image(systemName: "backward.fill")
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 48, height: 48)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.86))
-
-            Button {
-                Haptics.medium()
-                player.togglePlayPause()
-            } label: {
-                ZStack {
-                    if player.isLoadingStream {
-                        ProgressView()
-                            .tint(.white)
-                            .scaleEffect(1.15)
-                    } else {
-                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 42, weight: .bold))
-                            .foregroundStyle(.white)
-                            .offset(x: player.isPlaying ? 0 : 2)
-                    }
-                }
-                .frame(width: 64, height: 64)
-                .contentShape(Circle())
-            }
-            .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.86))
-
-            Button {
-                Haptics.light()
-                player.playNext()
-            } label: {
-                Image(systemName: "forward.fill")
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 48, height: 48)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.86))
-        }
-        .padding(.vertical, 6)
+        transportControls
     }
 
-    // MARK: - Compact Transport (Full-Screen Lyrics & Queue)
+    // MARK: - Shared Apple Music Transport (Artwork, Video, Lyrics & Queue)
 
-    private var compactLyricsTransport: some View {
-        VStack(spacing: 8) {
+    private var transportControls: some View {
+        VStack(spacing: 12) {
             WavySeekBar(
                 currentTime: player.currentTime,
                 duration: player.duration,
@@ -473,40 +429,54 @@ struct NowPlayingSheet: View {
                 onEndScrub: { target in player.endScrubbing(at: target) }
             )
 
-            HStack(spacing: 24) {
+            // Clean Apple Music 3-button transport (shared across Now Playing & Lyrics)
+            HStack(spacing: 48) {
                 Button {
                     Haptics.light()
                     player.playPrevious()
                 } label: {
-                    glassCircleIcon("backward.fill", size: 17, diameter: 42)
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Circle())
                 }
-                .buttonStyle(SurPressScaleButtonStyle())
+                .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.86))
 
                 Button {
                     Haptics.medium()
                     player.togglePlayPause()
                 } label: {
                     ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(0.14))
-                            .frame(width: 50, height: 50)
-                            .liquidGlassCircle()
-                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.white)
-                            .offset(x: player.isPlaying ? 0 : 1.5)
+                        if player.isLoadingStream {
+                            ProgressView()
+                                .tint(.white)
+                                .scaleEffect(1.15)
+                        } else {
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 42, weight: .bold))
+                                .foregroundStyle(.white)
+                                .offset(x: player.isPlaying ? 0 : 2)
+                        }
                     }
+                    .frame(width: 64, height: 64)
+                    .contentShape(Circle())
                 }
-                .buttonStyle(SurPressScaleButtonStyle())
+                .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.86))
 
                 Button {
                     Haptics.light()
                     player.playNext()
                 } label: {
-                    glassCircleIcon("forward.fill", size: 17, diameter: 42)
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Circle())
                 }
-                .buttonStyle(SurPressScaleButtonStyle())
+                .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.86))
             }
+            .padding(.vertical, 6)
         }
     }
 
@@ -516,10 +486,7 @@ struct NowPlayingSheet: View {
         HStack {
             Button {
                 Haptics.selection()
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
-                    mode = (mode == .lyrics) ? .artwork : .lyrics
-                    lyricsImmersive = false
-                }
+                switchMode(to: (mode == .lyrics) ? .artwork : .lyrics)
             } label: {
                 Image(systemName: mode == .lyrics ? "quote.bubble.fill" : "quote.bubble")
                     .font(.system(size: 19, weight: .semibold))
@@ -532,10 +499,7 @@ struct NowPlayingSheet: View {
 
             Button {
                 Haptics.selection()
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
-                    mode = (mode == .video) ? .artwork : .video
-                    lyricsImmersive = false
-                }
+                switchMode(to: (mode == .video) ? .artwork : .video)
             } label: {
                 Image(systemName: mode == .video ? "play.tv.fill" : "play.tv")
                     .font(.system(size: 19, weight: .semibold))
@@ -546,17 +510,13 @@ struct NowPlayingSheet: View {
 
             Spacer()
 
-            AirPlayRoutePicker(tintColor: .white)
-                .frame(width: 40, height: 34)
+            AudioRoutePickerButton()
 
             Spacer()
 
             Button {
                 Haptics.selection()
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
-                    mode = (mode == .queue) ? .artwork : .queue
-                    lyricsImmersive = false
-                }
+                switchMode(to: (mode == .queue) ? .artwork : .queue)
             } label: {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 19, weight: .semibold))
@@ -584,6 +544,46 @@ struct NowPlayingSheet: View {
         }
         let trimmed = current?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func switchMode(to targetMode: NowPlayingMode) {
+        modeTransitionTask?.cancel()
+        isModeTransitioning = true
+        withAnimation(modeTransitionAnimation) {
+            mode = targetMode
+            lyricsImmersive = false
+        }
+        if targetMode == .lyrics {
+            restartImmersiveTimer()
+        } else {
+            cancelImmersiveTimer()
+        }
+        let delayNs: UInt64 = reduceMotion ? 240_000_000 : 460_000_000
+        modeTransitionTask = Task {
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled else { return }
+            isModeTransitioning = false
+        }
+    }
+
+    private func restartImmersiveTimer() {
+        immersiveTimerTask?.cancel()
+        guard mode == .lyrics else {
+            immersiveTimerTask = nil
+            return
+        }
+        immersiveTimerTask = Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, mode == .lyrics, !lyricsImmersive else { return }
+            withAnimation(modeTransitionAnimation) {
+                lyricsImmersive = true
+            }
+        }
+    }
+
+    private func cancelImmersiveTimer() {
+        immersiveTimerTask?.cancel()
+        immersiveTimerTask = nil
     }
 
     private func showToast(_ text: String) {
@@ -620,8 +620,10 @@ struct NowPlayingSheet: View {
     }
 
     private func artworkStage(track: Track, size: CGFloat) -> some View {
-        ArtworkView(track: track, cornerRadius: 16)
+        ArtworkView(track: track, cornerRadius: isFullTabMode ? 8 : 16)
             .frame(width: size, height: size)
+            .matchedGeometryEffect(id: "nowPlayingArtwork", in: artworkNamespace, isSource: !isFullTabMode)
+            .compositingGroup()
             .scaleEffect(player.isPlaying ? 1.0 : 0.88)
             .shadow(color: .black.opacity(player.isPlaying ? 0.5 : 0.28), radius: player.isPlaying ? 24 : 12, y: player.isPlaying ? 14 : 6)
             .animation(.spring(response: 0.42, dampingFraction: 0.78), value: player.isPlaying)

@@ -9,6 +9,8 @@ struct LyricsKaraokeView: View {
     let track: Track
     @Bindable var player: AudioPlayerEngine
     @Binding var isImmersive: Bool
+    var isTransitioning: Bool = false
+    var onUserInteraction: (() -> Void)? = nil
 
     @State private var result: LyricsResult?
     @State private var isLoading = true
@@ -41,6 +43,7 @@ struct LyricsKaraokeView: View {
                                         Button {
                                             Haptics.selection()
                                             userPausedAutoScroll = false
+                                            onUserInteraction?()
                                             if let t = line.time {
                                                 player.seek(to: max(0, t - timingOffset))
                                             }
@@ -67,13 +70,19 @@ struct LyricsKaraokeView: View {
                                     }
                             )
                             .onChange(of: activeIndex) { _, newIdx in
-                                guard !userPausedAutoScroll, result.lines.indices.contains(newIdx) else { return }
+                                guard !userPausedAutoScroll, !isTransitioning, result.lines.indices.contains(newIdx) else { return }
                                 withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
                                     proxy.scrollTo(result.lines[newIdx].id, anchor: .center)
                                 }
                             }
+                            .onChange(of: isTransitioning) { wasTransitioning, nowTransitioning in
+                                guard wasTransitioning, !nowTransitioning, !userPausedAutoScroll, result.lines.indices.contains(activeIndex) else { return }
+                                withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
+                                    proxy.scrollTo(result.lines[activeIndex].id, anchor: .center)
+                                }
+                            }
                             .onAppear {
-                                if result.lines.indices.contains(activeIndex) {
+                                if !isTransitioning, result.lines.indices.contains(activeIndex) {
                                     proxy.scrollTo(result.lines[activeIndex].id, anchor: .center)
                                 }
                             }
@@ -92,21 +101,7 @@ struct LyricsKaraokeView: View {
                         )
                     )
 
-                    if isImmersive {
-                        Button {
-                            Haptics.selection()
-                            withAnimation { isImmersive = false }
-                        } label: {
-                            Label("Exit Full Screen", systemImage: "arrow.down.right.and.arrow.up.left")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(.ultraThinMaterial, in: Capsule())
-                        }
-                        .padding(.bottom, 12)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                    } else if userPausedAutoScroll {
+                    if !isImmersive && userPausedAutoScroll {
                         Button {
                             Haptics.selection()
                             userPausedAutoScroll = false
@@ -158,6 +153,20 @@ struct LyricsKaraokeView: View {
                         .foregroundStyle(.white.opacity(0.7))
                 }
                 Spacer()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay {
+            if isImmersive {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        Haptics.selection()
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
+                            isImmersive = false
+                        }
+                        onUserInteraction?()
+                    }
             }
         }
         .task(id: track.id) {
@@ -264,6 +273,7 @@ struct LyricsKaraokeView: View {
     }
 
     private func pauseAutoScrollTemporarily() {
+        onUserInteraction?()
         withAnimation(.easeOut(duration: 0.2)) {
             userPausedAutoScroll = true
         }
