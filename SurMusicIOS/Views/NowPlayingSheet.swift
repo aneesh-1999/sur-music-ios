@@ -15,6 +15,8 @@ struct NowPlayingSheet: View {
     @Bindable var player: AudioPlayerEngine
     var isPresented: Bool = true
     var containerHeight: CGFloat = 852
+    var topSafeArea: CGFloat = 0
+    var bottomSafeArea: CGFloat = 0
     var onDismiss: (() -> Void)? = nil
     var onDragProgressChange: ((CGFloat) -> Void)? = nil
 
@@ -78,21 +80,6 @@ struct NowPlayingSheet: View {
                                     if mode == .video {
                                         SyncedVideoView(track: track, player: player)
                                             .frame(maxWidth: stageGeo.size.width, maxHeight: min(stageGeo.size.height, stageGeo.size.width * 0.78))
-                                            .overlay(alignment: .topTrailing) {
-                                                Button {
-                                                    Haptics.selection()
-                                                    switchMode(to: .artwork)
-                                                } label: {
-                                                    Image(systemName: "photo")
-                                                        .font(.system(size: 14, weight: .semibold))
-                                                        .foregroundStyle(.white)
-                                                        .frame(width: 32, height: 32)
-                                                        .liquidGlassCircle()
-                                                }
-                                                .buttonStyle(SurPressScaleButtonStyle())
-                                                .padding(12)
-                                                .accessibilityLabel("Show Artwork")
-                                            }
                                     } else {
                                         artworkStage(track: track, size: max(180, side))
                                     }
@@ -159,6 +146,8 @@ struct NowPlayingSheet: View {
                     }
                 }
                 .padding(.horizontal, 20)
+                .padding(.top, topSafeArea)
+                .padding(.bottom, bottomSafeArea)
                 .statusBarHidden(mode == .lyrics && lyricsImmersive)
                 .persistentSystemOverlays(mode == .lyrics && lyricsImmersive ? .hidden : .automatic)
                 .onChange(of: track.id) { _, _ in
@@ -195,20 +184,15 @@ struct NowPlayingSheet: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .mask {
-            if dragOffsetY > 0 {
-                UnevenRoundedRectangle(
-                    topLeadingRadius: min(44, 16 + dragOffsetY * 0.14),
-                    bottomLeadingRadius: 0,
-                    bottomTrailingRadius: 0,
-                    topTrailingRadius: min(44, 16 + dragOffsetY * 0.14),
-                    style: .continuous
-                )
-                .ignoresSafeArea()
-            } else {
-                Rectangle().ignoresSafeArea()
-            }
-        }
+        .clipShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: dragOffsetY > 0 ? min(44, 16 + dragOffsetY * 0.14) : 0,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: dragOffsetY > 0 ? min(44, 16 + dragOffsetY * 0.14) : 0,
+                style: .continuous
+            )
+        )
         .offset(y: dragOffsetY)
         .scaleEffect(dragOffsetY > 0 ? (1.0 - min(0.06, dragOffsetY / 3200.0)) : 1.0, anchor: .bottom)
         .animation(.interactiveSpring(response: 0.32, dampingFraction: 0.86), value: dragOffsetY)

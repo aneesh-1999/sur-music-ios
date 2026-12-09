@@ -32,6 +32,8 @@ struct RootTabView: View {
     @State private var showNowPlaying = false
     @State private var nowPlayingDragProgress: CGFloat = 0
     @State private var rootHeight: CGFloat = 900
+    @State private var rootTopInset: CGFloat = 59
+    @State private var rootBottomInset: CGFloat = 34
     @State private var showOnboarding = false
     @State private var isDraggingTab = false
     @State private var tabDragProgress: CGFloat = 0
@@ -49,7 +51,6 @@ struct RootTabView: View {
 
     var body: some View {
         let openProgress: CGFloat = showNowPlaying ? max(0, 1 - nowPlayingDragProgress) : 0
-        let backdropScale: CGFloat = reduceMotion ? 1.0 : (1.0 - 0.06 * openProgress)
 
         ZStack {
             Group {
@@ -59,7 +60,6 @@ struct RootTabView: View {
                     legacyLiquidGlassRoot
                 }
             }
-            .scaleEffect(backdropScale)
             .overlay {
                 if openProgress > 0.001 {
                     Color.black
@@ -76,6 +76,8 @@ struct RootTabView: View {
                     player: player,
                     isPresented: showNowPlaying,
                     containerHeight: rootHeight,
+                    topSafeArea: rootTopInset,
+                    bottomSafeArea: rootBottomInset,
                     onDismiss: {
                         withAnimation(reduceMotion ? .easeInOut(duration: 0.22) : .spring(response: 0.42, dampingFraction: 0.86)) {
                             showNowPlaying = false
@@ -86,8 +88,8 @@ struct RootTabView: View {
                         nowPlayingDragProgress = progress
                     }
                 )
+                .ignoresSafeArea()
                 .offset(y: showNowPlaying ? 0 : rootHeight + 60)
-                .scaleEffect(showNowPlaying ? 1.0 : (reduceMotion ? 1.0 : 0.94), anchor: .bottom)
                 .opacity(showNowPlaying ? 1 : 0)
                 .allowsHitTesting(showNowPlaying)
                 .zIndex(50)
@@ -96,8 +98,14 @@ struct RootTabView: View {
         .background {
             GeometryReader { geo in
                 Color.clear
-                    .onAppear { rootHeight = geo.size.height }
+                    .onAppear {
+                        rootHeight = geo.size.height
+                        rootTopInset = geo.safeAreaInsets.top
+                        rootBottomInset = geo.safeAreaInsets.bottom
+                    }
                     .onChange(of: geo.size.height) { _, h in rootHeight = h }
+                    .onChange(of: geo.safeAreaInsets.top) { _, t in rootTopInset = t }
+                    .onChange(of: geo.safeAreaInsets.bottom) { _, b in rootBottomInset = b }
             }
             .ignoresSafeArea()
         }
