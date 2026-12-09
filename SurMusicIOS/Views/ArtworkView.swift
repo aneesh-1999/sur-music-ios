@@ -339,26 +339,28 @@ struct AudioRoutePickerButton: View {
             if monitor.isExternalRoute, let name = monitor.deviceName, !name.isEmpty {
                 HStack(spacing: 5) {
                     Image(systemName: monitor.iconName)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 19, weight: .semibold))
                     Text(name)
                         .font(.caption2.weight(.semibold))
                         .lineLimit(1)
                 }
-                .frame(maxWidth: 112)
+                .frame(maxWidth: 108)
                 .padding(.horizontal, 10)
             }
 
             Image(systemName: monitor.iconName)
-                .font(.system(size: monitor.isExternalRoute ? 17 : 19, weight: .semibold))
-                .padding(.horizontal, monitor.isExternalRoute ? 8 : 0)
+                .font(.system(size: 19, weight: .semibold))
+                .frame(width: 44, height: 34)
         }
         .foregroundStyle(monitor.isExternalRoute ? .white : .white.opacity(0.76))
         .frame(minWidth: 44, minHeight: 34)
+        .frame(height: 34)
         .background(
             monitor.isExternalRoute ? Color.white.opacity(0.16) : Color.clear,
             in: Capsule()
         )
-        .overlay {
+        .allowsHitTesting(false)
+        .background {
             HiddenAirPlayRoutePicker()
         }
         .onAppear {
