@@ -9,6 +9,7 @@ struct ArtistDetailView: View {
     @State private var topSongs: [Track] = []
     @State private var albums: [LastWaveOnlineService.OnlineAlbum] = []
     @State private var relatedArtists: [LastWaveOnlineService.OnlineArtist] = []
+    @State private var artistCanvas: CanvasService.CanvasAsset?
     @State private var isLoading = true
     @State private var showAllTopSongs = false
     @State private var showNavTitle = false
@@ -41,12 +42,21 @@ struct ArtistDetailView: View {
                     let scrollFade = minY < 0 ? max(0.0, 1.0 + (minY / 240.0)) : 1.0
 
                     ZStack(alignment: .bottomLeading) {
-                        ArtworkView(
-                            artworkData: topSongs.first?.artworkData,
-                            artworkURL: heroArtworkURL,
-                            cornerRadius: 0,
-                            symbolName: "music.mic"
-                        )
+                        ZStack {
+                            ArtworkView(
+                                artworkData: topSongs.first?.artworkData,
+                                artworkURL: heroArtworkURL,
+                                cornerRadius: 0,
+                                symbolName: "music.mic"
+                            )
+
+                            if AppPreferences.shared.animatedCanvasEnabled,
+                               !reduceMotion,
+                               let motionURL = artistCanvas?.wideURL ?? artistCanvas?.primaryURL {
+                                CanvasMotionView(url: motionURL)
+                                    .transition(.opacity)
+                            }
+                        }
                         .frame(width: geo.size.width, height: 340 + pullDown)
                         .clipped()
                         .opacity(scrollFade)
@@ -256,11 +266,17 @@ struct ArtistDetailView: View {
         }
         .task(id: artist.id) {
             isLoading = true
-            let page = await LastWaveOnlineService.shared.fetchArtistPage(artist: artist)
+            artistCanvas = nil
+            async let pageTask = LastWaveOnlineService.shared.fetchArtistPage(artist: artist)
+            async let canvasTask = CanvasService.shared.fetchArtistCanvas(artist: artist.name)
+            let page = await pageTask
             topSongs = page.topSongs
             albums = page.albums
             relatedArtists = page.relatedArtists
             isLoading = false
+            if AppPreferences.shared.animatedCanvasEnabled, !reduceMotion {
+                artistCanvas = await canvasTask
+            }
         }
     }
 
