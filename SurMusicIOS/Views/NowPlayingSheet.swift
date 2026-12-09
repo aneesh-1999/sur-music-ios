@@ -19,6 +19,7 @@ struct NowPlayingSheet: View {
     var bottomSafeArea: CGFloat = 0
     var onDismiss: (() -> Void)? = nil
     var onDragProgressChange: ((CGFloat) -> Void)? = nil
+    var onOpenArtist: ((LastWaveOnlineService.OnlineArtist) -> Void)? = nil
 
     @State private var mode: NowPlayingMode = .artwork
     @State private var lyricsImmersive = false
@@ -42,6 +43,7 @@ struct NowPlayingSheet: View {
     @State private var selectedArtistSheet: LastWaveOnlineService.OnlineArtist?
     @State private var selectedAlbumSheet: LastWaveOnlineService.OnlineAlbum?
     @State private var lyricsOffsetVersion: Int = 0
+    @State private var historyHapticArmed: Bool = true
 
     private var isFullTabMode: Bool {
         mode == .lyrics || mode == .queue
@@ -487,15 +489,7 @@ struct NowPlayingSheet: View {
                 if !track.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Button {
                         restartImmersiveTimer()
-                        Haptics.light()
-                        Task {
-                            let artists = (try? await LastWaveOnlineService.shared.searchArtists(query: track.artist, limit: 1)) ?? []
-                            if let artist = artists.first {
-                                selectedArtistSheet = artist
-                            } else {
-                                showToast("Artist page unavailable")
-                            }
-                        }
+                        openArtistPage(for: track.artist)
                     } label: {
                         Label("Go to Artist", systemImage: "music.mic")
                     }
@@ -714,7 +708,11 @@ struct NowPlayingSheet: View {
         Task {
             let artists = (try? await LastWaveOnlineService.shared.searchArtists(query: trimmed, limit: 1)) ?? []
             if let artist = artists.first {
-                selectedArtistSheet = artist
+                if let onOpenArtist {
+                    onOpenArtist(artist)
+                } else {
+                    selectedArtistSheet = artist
+                }
             } else {
                 showToast("Artist page unavailable")
             }
@@ -895,6 +893,15 @@ struct NowPlayingSheet: View {
                         }
                         .padding(.bottom, 4)
                         .textCase(nil)
+                        .onAppear {
+                            if mode == .queue && historyHapticArmed {
+                                historyHapticArmed = false
+                                Haptics.light()
+                            }
+                        }
+                        .onDisappear {
+                            historyHapticArmed = true
+                        }
                     }
                 }
 
@@ -1072,11 +1079,17 @@ struct NowPlayingSheet: View {
                     endPoint: .bottom
                 )
             )
+            .onAppear {
+                proxy.scrollTo("currentSongQueueRow", anchor: .top)
+            }
             .onChange(of: mode) { _, newMode in
                 if newMode == .queue {
+                    historyHapticArmed = false
                     Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 50_000_000)
+                        try? await Task.sleep(nanoseconds: 60_000_000)
                         proxy.scrollTo("currentSongQueueRow", anchor: .top)
+                        try? await Task.sleep(nanoseconds: 120_000_000)
+                        historyHapticArmed = true
                     }
                 }
             }

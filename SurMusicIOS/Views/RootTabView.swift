@@ -32,6 +32,7 @@ struct RootTabView: View {
     @State private var showNowPlaying = false
     @State private var nowPlayingDragProgress: CGFloat = 0
     @State private var rootHeight: CGFloat = 900
+    @State private var pushedArtistFromNowPlaying: LastWaveOnlineService.OnlineArtist?
     @State private var showOnboarding = false
 
     private var windowSafeAreaInsets: UIEdgeInsets {
@@ -92,6 +93,16 @@ struct RootTabView: View {
                     },
                     onDragProgressChange: { progress in
                         nowPlayingDragProgress = progress
+                    },
+                    onOpenArtist: { artist in
+                        withAnimation(reduceMotion ? .easeInOut(duration: 0.22) : .spring(response: 0.42, dampingFraction: 0.86)) {
+                            showNowPlaying = false
+                            nowPlayingDragProgress = 0
+                        }
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 180_000_000)
+                            pushedArtistFromNowPlaying = artist
+                        }
                     }
                 )
                 .ignoresSafeArea()
@@ -126,18 +137,27 @@ struct RootTabView: View {
             Tab("Home", systemImage: "house.fill", value: SurTab.home) {
                 NavigationStack {
                     HomeView(library: library, player: player)
+                        .navigationDestination(item: $pushedArtistFromNowPlaying) { artist in
+                            ArtistDetailView(artist: artist, library: library, player: player)
+                        }
                 }
             }
 
             Tab("Stats", systemImage: "chart.bar.xaxis", value: SurTab.stats) {
                 NavigationStack {
                     StatsView(library: library, player: player)
+                        .navigationDestination(item: $pushedArtistFromNowPlaying) { artist in
+                            ArtistDetailView(artist: artist, library: library, player: player)
+                        }
                 }
             }
 
             Tab("Library", systemImage: "music.note.list", value: SurTab.library) {
                 NavigationStack {
                     LibraryView(library: library, player: player)
+                        .navigationDestination(item: $pushedArtistFromNowPlaying) { artist in
+                            ArtistDetailView(artist: artist, library: library, player: player)
+                        }
                 }
             }
         }
@@ -166,18 +186,27 @@ struct RootTabView: View {
             TabView(selection: $selectedTab) {
                 NavigationStack {
                     HomeView(library: library, player: player, scrollCollapse: scrollCollapse)
+                        .navigationDestination(item: $pushedArtistFromNowPlaying) { artist in
+                            ArtistDetailView(artist: artist, library: library, player: player)
+                        }
                 }
                 .toolbar(.hidden, for: .tabBar)
                 .tag(SurTab.home)
 
                 NavigationStack {
                     StatsView(library: library, player: player)
+                        .navigationDestination(item: $pushedArtistFromNowPlaying) { artist in
+                            ArtistDetailView(artist: artist, library: library, player: player)
+                        }
                 }
                 .toolbar(.hidden, for: .tabBar)
                 .tag(SurTab.stats)
 
                 NavigationStack {
                     LibraryView(library: library, player: player, scrollCollapse: scrollCollapse)
+                        .navigationDestination(item: $pushedArtistFromNowPlaying) { artist in
+                            ArtistDetailView(artist: artist, library: library, player: player)
+                        }
                 }
                 .toolbar(.hidden, for: .tabBar)
                 .tag(SurTab.library)

@@ -72,12 +72,34 @@ struct ArtistDetailView: View {
                             )
                         )
 
-                        Text(artist.name)
-                            .font(.largeTitle.weight(.bold))
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, 16)
+                        HStack(alignment: .center, spacing: 12) {
+                            Text(artist.name)
+                                .font(.largeTitle.weight(.bold))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
+                                .lineLimit(2)
+
+                            Spacer()
+
+                            if !topSongs.isEmpty {
+                                Button {
+                                    Haptics.light()
+                                    player.play(track: topSongs[0], in: topSongs)
+                                } label: {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 18, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .offset(x: 1)
+                                        .frame(width: 44, height: 44)
+                                        .background(Color.surAccent, in: Circle())
+                                        .shadow(color: Color.surAccent.opacity(0.45), radius: 10, y: 4)
+                                }
+                                .buttonStyle(SurPressScaleButtonStyle())
+                                .accessibilityLabel("Play")
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 16)
                     }
                     .offset(y: minY > 0 ? -minY : 0)
                     .onChange(of: minY) { _, y in
