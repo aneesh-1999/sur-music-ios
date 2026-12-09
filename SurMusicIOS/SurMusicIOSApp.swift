@@ -12,6 +12,9 @@ struct SurMusicIOSApp: App {
                 .tint(preferences.accentTheme.color)
                 .preferredColorScheme(preferences.surfaceStyle.colorScheme)
                 .onAppear {
+                    #if DEBUG
+                    LastWaveOnlineService.runArtistResolutionSelfChecks()
+                    #endif
                     wirePlayerCallbacks()
                     if player.currentTrack == nil, let restored = library.recentlyPlayed.first {
                         player.restoreLastPlayedTrack(restored)

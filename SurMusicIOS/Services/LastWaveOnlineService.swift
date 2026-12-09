@@ -2068,6 +2068,42 @@ actor LastWaveOnlineService {
         )
     }
 
+    #if DEBUG
+    static func runArtistResolutionSelfChecks() {
+        let axixNorm = normalizeArtistName("Axix")
+        let axisNorm = normalizeArtistName("AXIS")
+        assert(axixNorm != axisNorm, "Axix must not match AXIS")
+
+        let weekndA = normalizeArtistName("The Weeknd")
+        let weekndB = normalizeArtistName("Weeknd")
+        assert(weekndA != weekndB, "Similar English names must not match loosely")
+
+        let nepaliA = normalizeArtistName("  नेपथ्य  ")
+        let nepaliB = normalizeArtistName("नेपथ्य")
+        assert(nepaliA == nepaliB && !nepaliA.isEmpty, "Nepali/Devanagari script must normalise cleanly")
+
+        let twoArtistRuns: [[String: Any]] = [
+            [
+                "text": "Axix",
+                "navigationEndpoint": ["browseEndpoint": ["browseId": "UCaxix1234567890"]]
+            ],
+            ["text": " & "],
+            [
+                "text": "Sajjan Raj Vaidya",
+                "navigationEndpoint": ["browseEndpoint": ["browseId": "UCsajjan09876543"]]
+            ]
+        ]
+        let refs = extractArtistRefs(from: twoArtistRuns)
+        assert(refs.count == 2 && refs[0].id == "UCaxix1234567890" && refs[1].id == "UCsajjan09876543", "Two-artist track must retain primary and secondary browseIds")
+
+        let legacyJSON = #"{"id":"11111111-1111-1111-1111-111111111111","url":"surmusic://track/abc","title":"Muskan","artist":"Axix"}"#.data(using: .utf8)!
+        let decoded = try? JSONDecoder().decode(Track.self, from: legacyJSON)
+        assert(decoded != nil && decoded?.artistId == nil && decoded?.artists.isEmpty == true, "Legacy Track JSON without artistId must decode")
+
+        print("[ArtistResolutionTest] PASS: Axix vs AXIS (\(axixNorm) != \(axisNorm)), similar English, Nepali (\(nepaliA)), two-artist refs (\(refs.count)), legacy Track decode")
+    }
+    #endif
+
     private static func extractColumnRunObjects(_ column: [String: Any]) -> [[String: Any]] {
         guard let itemRenderer = column["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any]
                 ?? column["musicResponsiveListItemFixedColumnRenderer"] as? [String: Any],
