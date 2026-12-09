@@ -9,6 +9,7 @@ struct LyricsKaraokeView: View {
     let track: Track
     @Bindable var player: AudioPlayerEngine
     @Binding var isImmersive: Bool
+    @Binding var isScrolledToTop: Bool
     var isTransitioning: Bool = false
     var offsetVersion: Int = 0
     var onUserInteraction: (() -> Void)? = nil
@@ -73,6 +74,7 @@ struct LyricsKaraokeView: View {
                                     pauseAutoScrollTemporarily()
                                 }
                         )
+                        .modifier(ScrollAtTopObserver(isAtTop: $isScrolledToTop))
                         .onChange(of: activeIndex) { _, newIdx in
                             guard !userPausedAutoScroll, !isTransitioning, result.lines.indices.contains(newIdx) else { return }
                             withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.48, dampingFraction: 0.86)) {

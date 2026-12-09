@@ -20,6 +20,8 @@ struct NowPlayingSheet: View {
 
     @State private var mode: NowPlayingMode = .artwork
     @State private var lyricsImmersive = false
+    @State private var lyricsAtTop = true
+    @State private var queueAtTop = true
     @State private var immersiveTimerTask: Task<Void, Never>?
     @State private var isModeTransitioning = false
     @State private var modeTransitionTask: Task<Void, Never>?
@@ -104,6 +106,7 @@ struct NowPlayingSheet: View {
                             track: track,
                             player: player,
                             isImmersive: $lyricsImmersive,
+                            isScrolledToTop: $lyricsAtTop,
                             isTransitioning: isModeTransitioning,
                             offsetVersion: lyricsOffsetVersion,
                             onUserInteraction: {
@@ -243,6 +246,15 @@ struct NowPlayingSheet: View {
         .gesture(
             DragGesture(minimumDistance: 20)
                 .onChanged { value in
+                    let inHeader = value.startLocation.y < 110
+                    let canDismissFromScroll: Bool = {
+                        switch mode {
+                        case .artwork, .video: return true
+                        case .lyrics: return inHeader || lyricsAtTop
+                        case .queue: return inHeader || queueAtTop
+                        }
+                    }()
+                    guard canDismissFromScroll else { return }
                     if value.translation.height > 0 && abs(value.translation.height) > abs(value.translation.width) {
                         dragOffsetY = value.translation.height
                         let progress = min(1, max(0, value.translation.height / max(320, containerHeight * 0.45)))
@@ -250,18 +262,20 @@ struct NowPlayingSheet: View {
                     }
                 }
                 .onEnded { value in
-                    if value.translation.height > 110 || value.predictedEndTranslation.height > 240 {
-                        if isFullTabMode {
-                            dragOffsetY = 0
-                            onDragProgressChange?(0)
-                            switchMode(to: .artwork)
+                    let inHeader = value.startLocation.y < 110
+                    let canDismissFromScroll: Bool = {
+                        switch mode {
+                        case .artwork, .video: return true
+                        case .lyrics: return inHeader || lyricsAtTop
+                        case .queue: return inHeader || queueAtTop
+                        }
+                    }()
+                    if canDismissFromScroll && (value.translation.height > 110 || value.predictedEndTranslation.height > 240) {
+                        dragOffsetY = 0
+                        if let onDismiss {
+                            onDismiss()
                         } else {
-                            dragOffsetY = 0
-                            if let onDismiss {
-                                onDismiss()
-                            } else {
-                                dismiss()
-                            }
+                            dismiss()
                         }
                     } else {
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
@@ -986,6 +1000,7 @@ struct NowPlayingSheet: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
+            .modifier(ScrollAtTopObserver(isAtTop: $queueAtTop))
             .mask(
                 LinearGradient(
                     stops: [
@@ -1006,6 +1021,23 @@ struct NowPlayingSheet: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Tracks whether a ScrollView or List is scrolled to its top edge (uses iOS 18+ `onScrollGeometryChange`).
+struct ScrollAtTopObserver: ViewModifier {
+    @Binding var isAtTop: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y <= -geo.contentInsets.top + 6
+            } action: { _, newValue in
+                isAtTop = newValue
+            }
+        } else {
+            content
         }
     }
 }
