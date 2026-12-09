@@ -28,10 +28,23 @@ actor LastWaveOnlineService {
         let artworkURL: URL?
     }
 
+    struct ArtistAboutInfo: Codable, Hashable, Sendable {
+        let bio: String?
+        let sourceName: String?
+        let sourceURL: URL?
+        let imageURL: URL?
+        let subscriberCount: String?
+        let origin: String?
+        let genres: [String]
+        let activeYears: String?
+        let artistType: String?
+    }
+
     struct ArtistPageData: Sendable {
         let topSongs: [Track]
         let albums: [OnlineAlbum]
         let relatedArtists: [OnlineArtist]
+        let about: ArtistAboutInfo?
     }
 
     struct UnifiedSearchResults: Sendable {
@@ -455,6 +468,7 @@ actor LastWaveOnlineService {
            ) {
             let parsedAlbums = Self.parseTwoRowAlbums(from: root)
             let parsedRelated = Self.parseTwoRowArtists(from: root, excludingId: resolvedBrowseId)
+            let parsedAbout = Self.parseArtistHeaderAbout(from: root, artistName: cleanName)
 
             // Find the Songs shelf specifically & follow its "Show all" browseEndpoint (like LastWave-native)
             var shelfSongs: [Track] = []
@@ -531,7 +545,8 @@ actor LastWaveOnlineService {
             return ArtistPageData(
                 topSongs: Array(finalSongs.prefix(100)),
                 albums: Array(finalAlbums.prefix(16)),
-                relatedArtists: Array(parsedRelated.prefix(12))
+                relatedArtists: Array(parsedRelated.prefix(12)),
+                about: parsedAbout
             )
         }
 
@@ -547,7 +562,62 @@ actor LastWaveOnlineService {
         return ArtistPageData(
             topSongs: searchedSongs,
             albums: await albumsTask,
-            relatedArtists: []
+            relatedArtists: [],
+            about: nil
+        )
+    }
+
+    private static func parseArtistHeaderAbout(from root: [String: Any], artistName: String) -> ArtistAboutInfo? {
+        let header = root["header"] as? [String: Any]
+        let immersive = header?["musicImmersiveHeaderRenderer"] as? [String: Any]
+        let visual = header?["musicVisualHeaderRenderer"] as? [String: Any]
+        let detail = header?["musicDetailHeaderRenderer"] as? [String: Any]
+        let renderer = immersive ?? visual ?? detail
+
+        let descRuns = (renderer?["description"] as? [String: Any])?["runs"] as? [[String: Any]]
+        let rawDesc = descRuns?.compactMap { $0["text"] as? String }.joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let bio = (rawDesc?.isEmpty == false) ? rawDesc : nil
+
+        let subRenderer = (renderer?["subscriptionButton"] as? [String: Any])?["subscribeButtonRenderer"] as? [String: Any]
+        let subTextRuns = (subRenderer?["longSubscriberCountText"] as? [String: Any])?["runs"] as? [[String: Any]]
+            ?? (subRenderer?["subscriberCountText"] as? [String: Any])?["runs"] as? [[String: Any]]
+        let rawSubs = subTextRuns?.compactMap { $0["text"] as? String }.joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let subscribers = (rawSubs?.isEmpty == false) ? rawSubs : nil
+
+        var headerImageURL: URL?
+        if let thumb = renderer?["thumbnail"] as? [String: Any],
+           let mThumb = thumb["musicThumbnailRenderer"] as? [String: Any],
+           let tContainer = mThumb["thumbnail"] as? [String: Any],
+           let thumbs = tContainer["thumbnails"] as? [[String: Any]],
+           let urlStr = thumbs.last?["url"] as? String {
+            headerImageURL = URL(string: urlStr)
+        }
+
+        let genreRuns = (renderer?["genre"] as? [String: Any])?["runs"] as? [[String: Any]]
+        let genreText = genreRuns?.compactMap { $0["text"] as? String }.joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let genres = (genreText?.isEmpty == false) ? [genreText!] : []
+
+        #if DEBUG
+        print("[ArtistBrowse] '\(artistName)' header keys=\(Array((renderer ?? [:]).keys).sorted()) | description=\(bio != nil) | subscribers=\(subscribers ?? "nil") | headerImage=\(headerImageURL != nil) | genre=\(genres.first ?? "nil")")
+        #endif
+
+        guard bio != nil || subscribers != nil || headerImageURL != nil || !genres.isEmpty else {
+            return nil
+        }
+
+        return ArtistAboutInfo(
+            bio: bio,
+            sourceName: bio != nil ? "YouTube Music" : nil,
+            sourceURL: nil,
+            imageURL: headerImageURL,
+            subscriberCount: subscribers,
+            origin: nil,
+            genres: genres,
+            activeYears: nil,
+            artistType: nil
         )
     }
 
