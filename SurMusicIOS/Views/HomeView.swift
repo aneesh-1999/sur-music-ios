@@ -20,6 +20,7 @@ struct HomeView: View {
     @State private var showProfileSheet = false
     @State private var headerScrollOffset: CGFloat = 0
     @State private var heroPalette: ArtworkPalette = .fallback
+    @State private var hasAppeared = false
 
     private let moods = ["Chill", "Workout", "Focus", "Party", "Romance", "Sleep", "Feel Good"]
 
@@ -217,6 +218,7 @@ struct HomeView: View {
                                 )
                                 .padding(.horizontal, 20)
                                 .transition(.opacity)
+                                .modifier(HomeStaggerModifier(index: 0, appeared: hasAppeared, reduceMotion: reduceMotion))
                             }
 
                             // 3. Recently Played (at the top when user has history)
@@ -228,6 +230,7 @@ struct HomeView: View {
                                     size: 138,
                                     showSeeAll: library.recentlyPlayed.count > 4
                                 )
+                                .modifier(HomeStaggerModifier(index: 1, appeared: hasAppeared, reduceMotion: reduceMotion))
                             }
 
                             // 4. Artists You Follow
@@ -375,6 +378,8 @@ struct HomeView: View {
         .task {
             if trendingTracks.isEmpty && quickPicks.isEmpty {
                 await loadHome()
+            } else if !hasAppeared {
+                hasAppeared = true
             }
         }
         .sheet(isPresented: $showProfileSheet) {
@@ -741,15 +746,32 @@ struct HomeView: View {
     }
 
     private var homeSkeletonSections: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 26) {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(Color.primary.opacity(0.08))
                 .frame(height: 296)
                 .padding(.horizontal, 20)
 
-            VStack(spacing: 10) {
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 10),
+                    GridItem(.flexible(), spacing: 10)
+                ],
+                spacing: 10
+            ) {
                 ForEach(0..<4, id: \.self) { _ in
-                    ShimmerSkeletonRow()
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(height: 60)
+                }
+            }
+            .padding(.horizontal, 20)
+
+            HStack(spacing: 14) {
+                ForEach(0..<3, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(width: 140, height: 140)
                 }
             }
             .padding(.horizontal, 20)
@@ -781,6 +803,15 @@ struct HomeView: View {
 
         personalizedFeed = await personalizedTask
         isLoading = false
+        if !hasAppeared {
+            if reduceMotion {
+                hasAppeared = true
+            } else {
+                withAnimation(.easeOut(duration: 0.38)) {
+                    hasAppeared = true
+                }
+            }
+        }
     }
 }
 
@@ -995,5 +1026,21 @@ private struct HomeShelfDetailView: View {
         .background(Color.surSurfaceBackground)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
+    }
+}
+
+private struct HomeStaggerModifier: ViewModifier {
+    let index: Int
+    let appeared: Bool
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(appeared ? 1 : 0)
+            .offset(y: (appeared || reduceMotion) ? 0 : 12)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: 0.36).delay(Double(index) * 0.04),
+                value: appeared
+            )
     }
 }
