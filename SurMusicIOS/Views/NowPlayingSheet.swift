@@ -13,6 +13,10 @@ struct NowPlayingSheet: View {
     @Namespace private var artworkNamespace
     @Bindable var library: MusicLibraryStore
     @Bindable var player: AudioPlayerEngine
+    var isPresented: Bool = true
+    var containerHeight: CGFloat = 852
+    var onDismiss: (() -> Void)? = nil
+    var onDragProgressChange: ((CGFloat) -> Void)? = nil
 
     @State private var mode: NowPlayingMode = .artwork
     @State private var lyricsImmersive = false
@@ -173,9 +177,26 @@ struct NowPlayingSheet: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: dragOffsetY > 0 ? min(44, 16 + dragOffsetY * 0.14) : 0,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: dragOffsetY > 0 ? min(44, 16 + dragOffsetY * 0.14) : 0,
+                style: .continuous
+            )
+        )
         .offset(y: dragOffsetY)
-        .scaleEffect(dragOffsetY > 0 ? (1.0 - min(0.05, dragOffsetY / 4000.0)) : 1.0)
+        .scaleEffect(dragOffsetY > 0 ? (1.0 - min(0.06, dragOffsetY / 3200.0)) : 1.0, anchor: .bottom)
         .animation(.interactiveSpring(response: 0.32, dampingFraction: 0.86), value: dragOffsetY)
+        .onChange(of: isPresented) { _, presented in
+            if presented {
+                dragOffsetY = 0
+                onDragProgressChange?(0)
+            } else {
+                cancelImmersiveTimer()
+            }
+        }
         .sheet(isPresented: $showEqualizer) {
             EqualizerSheet()
         }
@@ -224,19 +245,28 @@ struct NowPlayingSheet: View {
                 .onChanged { value in
                     if value.translation.height > 0 && abs(value.translation.height) > abs(value.translation.width) {
                         dragOffsetY = value.translation.height
+                        let progress = min(1, max(0, value.translation.height / max(320, containerHeight * 0.45)))
+                        onDragProgressChange?(progress)
                     }
                 }
                 .onEnded { value in
                     if value.translation.height > 110 || value.predictedEndTranslation.height > 240 {
                         if isFullTabMode {
                             dragOffsetY = 0
+                            onDragProgressChange?(0)
                             switchMode(to: .artwork)
                         } else {
-                            dismiss()
+                            dragOffsetY = 0
+                            if let onDismiss {
+                                onDismiss()
+                            } else {
+                                dismiss()
+                            }
                         }
                     } else {
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
                             dragOffsetY = 0
+                            onDragProgressChange?(0)
                         }
                     }
                 }

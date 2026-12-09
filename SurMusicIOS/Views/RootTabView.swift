@@ -30,6 +30,7 @@ struct RootTabView: View {
     @State private var selectedTab: SurTab = .home
     @State private var scrollCollapse = ScrollCollapseModel()
     @State private var showNowPlaying = false
+    @State private var nowPlayingDragProgress: CGFloat = 0
     @State private var showOnboarding = false
     @State private var isDraggingTab = false
     @State private var tabDragProgress: CGFloat = 0
@@ -43,17 +44,57 @@ struct RootTabView: View {
     private let compactGap: CGFloat = 8
     private let expandedMiniLift: CGFloat = 72 // 8pt bottom + 56pt nav rail + 8pt gap
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        Group {
-            if #available(iOS 26.1, *) {
-                nativeLiquidGlassRoot
-            } else {
-                legacyLiquidGlassRoot
+        GeometryReader { rootGeo in
+            let openProgress: CGFloat = showNowPlaying ? max(0, 1 - nowPlayingDragProgress) : 0
+            let backdropScale: CGFloat = reduceMotion ? 1.0 : (1.0 - 0.06 * openProgress)
+            let backdropCorner: CGFloat = reduceMotion ? 0 : (14 * openProgress)
+
+            ZStack {
+                Group {
+                    if #available(iOS 26.1, *) {
+                        nativeLiquidGlassRoot
+                    } else {
+                        legacyLiquidGlassRoot
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: backdropCorner, style: .continuous))
+                .scaleEffect(backdropScale)
+                .overlay {
+                    if openProgress > 0.001 {
+                        Color.black
+                            .opacity(0.35 * Double(openProgress))
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                    }
+                }
+                .animation(.spring(response: 0.35, dampingFraction: 0.88), value: player.currentTrack != nil)
+
+                if player.currentTrack != nil {
+                    NowPlayingSheet(
+                        library: library,
+                        player: player,
+                        isPresented: showNowPlaying,
+                        containerHeight: rootGeo.size.height,
+                        onDismiss: {
+                            withAnimation(reduceMotion ? .easeInOut(duration: 0.22) : .spring(response: 0.42, dampingFraction: 0.86)) {
+                                showNowPlaying = false
+                                nowPlayingDragProgress = 0
+                            }
+                        },
+                        onDragProgressChange: { progress in
+                            nowPlayingDragProgress = progress
+                        }
+                    )
+                    .offset(y: showNowPlaying ? 0 : rootGeo.size.height + 40)
+                    .scaleEffect(showNowPlaying ? 1.0 : (reduceMotion ? 1.0 : 0.94), anchor: .bottom)
+                    .opacity(showNowPlaying ? 1 : 0)
+                    .allowsHitTesting(showNowPlaying)
+                    .zIndex(50)
+                }
             }
-        }
-        .animation(.spring(response: 0.35, dampingFraction: 0.88), value: player.currentTrack != nil)
-        .fullScreenCover(isPresented: $showNowPlaying) {
-            NowPlayingSheet(library: library, player: player)
         }
         .sheet(isPresented: $showOnboarding) {
             OnboardingView(isPresented: $showOnboarding)
@@ -92,7 +133,10 @@ struct RootTabView: View {
         .tabViewBottomAccessory(isEnabled: player.currentTrack != nil) {
             NativeBottomAccessoryMiniPlayer(player: player) {
                 Haptics.light()
-                showNowPlaying = true
+                withAnimation(reduceMotion ? .easeInOut(duration: 0.22) : .spring(response: 0.44, dampingFraction: 0.86)) {
+                    nowPlayingDragProgress = 0
+                    showNowPlaying = true
+                }
             }
         }
     }
@@ -227,7 +271,10 @@ struct RootTabView: View {
                     collapseProgress: p
                 ) {
                     Haptics.light()
-                    showNowPlaying = true
+                    withAnimation(reduceMotion ? .easeInOut(duration: 0.22) : .spring(response: 0.44, dampingFraction: 0.86)) {
+                        nowPlayingDragProgress = 0
+                        showNowPlaying = true
+                    }
                 }
                 .padding(.leading, miniLeadingPadding)
                 .padding(.trailing, compactStartMargin)
