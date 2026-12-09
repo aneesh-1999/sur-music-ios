@@ -19,10 +19,12 @@ struct BackupDocument: FileDocument {
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable var library: MusicLibraryStore
     @Bindable var player: AudioPlayerEngine
     var isSheet: Bool = false
     @State private var preferences = AppPreferences.shared
+    @State private var palette: ArtworkPalette = .fallback
 
     @State private var showEqualizer = false
     @State private var showBackupExporter = false
@@ -59,17 +61,7 @@ struct SettingsView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            // Subtle modern multi-tone ambient Liquid Glass glow
-            LinearGradient(
-                colors: [
-                    Color.indigo.opacity(0.22),
-                    Color.surAccent.opacity(0.14),
-                    .clear
-                ],
-                startPoint: .topLeading,
-                endPoint: .center
-            )
-            .ignoresSafeArea()
+            SurAmbientPaletteBackground(palette: palette)
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: SurTokens.Spacing.lg) {
@@ -406,6 +398,27 @@ struct SettingsView: View {
 
                             Button {
                                 Haptics.selection()
+                                URLCache.shared.removeAllCachedResponses()
+                                if let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+                                    let bioCache = dir.appendingPathComponent("artist_about_cache_v1.json")
+                                    try? FileManager.default.removeItem(at: bioCache)
+                                }
+                                showBanner("Cleared artwork & bio caches.")
+                            } label: {
+                                settingsIconRow(
+                                    icon: "sparkles",
+                                    tint: .indigo,
+                                    title: "Clear Artwork & Bio Cache",
+                                    trailingText: nil,
+                                    showChevron: false
+                                )
+                            }
+                            .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.98))
+
+                            Divider().padding(.leading, 56)
+
+                            Button {
+                                Haptics.selection()
                                 library.clearRecentSearches()
                                 showBanner("Cleared recent searches.")
                             } label: {
@@ -626,8 +639,13 @@ struct SettingsView: View {
             }
             .trackChromeScroll(coordinateSpaceName: "settingsScroll")
         }
-        .background(Color.surSurfaceBackground)
+        .background(SurTokens.Colors.surfaceBase)
         .toolbar(.hidden, for: .navigationBar)
+        .task(id: player.currentTrack?.id) {
+            if let track = player.currentTrack {
+                palette = await ArtworkPaletteExtractor.shared.palette(for: track)
+            }
+        }
         .sheet(isPresented: $showEqualizer) {
             EqualizerSheet()
         }
@@ -717,15 +735,32 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 }
 
-                HStack(spacing: 10) {
-                    Text("\(library.tracks.count) Songs")
-                    Text("·")
-                    Text("\(library.playlists.count) Playlists")
-                    Text("·")
-                    Text("\(library.favoriteTracks.count) Favorites")
+                HStack(spacing: SurTokens.Spacing.md) {
+                    VStack(spacing: 2) {
+                        Text("\(library.tracks.count)")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                        Text("Songs")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Divider().frame(height: 22)
+                    VStack(spacing: 2) {
+                        Text("\(library.playlists.count)")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                        Text("Playlists")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Divider().frame(height: 22)
+                    VStack(spacing: 2) {
+                        Text("\(library.favoriteTracks.count)")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                        Text("Favourites")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .padding(.top, 4)
 
                 if preferences.userAvatarData != nil {
                     Button("Reset to Sur Icon") {
@@ -733,29 +768,41 @@ struct SettingsView: View {
                         preferences.userAvatarData = nil
                     }
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.surAccent)
+                    .foregroundStyle(SurTokens.Colors.accent)
                     .padding(.top, 2)
                 }
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
-        .padding(.horizontal, 16)
-        .liquidGlass(cornerRadius: 26)
+        .padding(.horizontal, SurTokens.Spacing.md)
+        .background {
+            RoundedRectangle(cornerRadius: SurTokens.Radius.hero, style: .continuous)
+                .fill(SurTokens.Colors.surfaceElevated(colorScheme))
+                .overlay(
+                    RoundedRectangle(cornerRadius: SurTokens.Radius.hero, style: .continuous)
+                        .fill(palette.primary.opacity(colorScheme == .dark ? 0.12 : 0.07))
+                )
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: SurTokens.Radius.hero, style: .continuous)
+                .strokeBorder(SurTokens.Colors.stroke(colorScheme), lineWidth: 0.75)
+        )
     }
 
     // MARK: - Section & Row Builders
 
     private func settingsSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: SurTokens.Spacing.xs) {
             Text(title.uppercased())
-                .font(.caption.weight(.bold))
+                .font(SurTokens.TypeScale.badge)
                 .tracking(0.6)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 6)
 
-            content()
-                .liquidGlass(cornerRadius: 22)
+            SurSurfaceCard(cornerRadius: SurTokens.Radius.card) {
+                content()
+            }
         }
     }
 
