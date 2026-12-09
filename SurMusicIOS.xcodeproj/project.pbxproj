@@ -28,6 +28,7 @@
 		A22501C5CE3DC1C71AB59886 /* NowPlayingSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E593AFEA1EA55C55AD8BCF5 /* NowPlayingSheet.swift */; };
 		A9356AE5DADE52C3F4B71938 /* EqualizerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBE23AC4D7EDD85FEDA7A275 /* EqualizerSheet.swift */; };
 		AB8CB6ABF4CC55EB48CF612F /* ScrollCollapseModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1727C5A27D2957DCA73DB0B /* ScrollCollapseModel.swift */; };
+		B2915B26BF0F6D09A90B310D /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF3C8688B7D242E207D8F522 /* DesignSystem.swift */; };
 		B49BA0E068BAD4864FEA9422 /* AudioPlayerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1E1643EF99A8C2D5535BECC /* AudioPlayerEngine.swift */; };
 		B6DBD723395FCFCF34BA1AB9 /* MiniPlayerPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = D239DB74F86D545D75B5009D /* MiniPlayerPill.swift */; };
 		B765F2B0CABA11255C7F24CC /* LyricsKaraokeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 577C62797329617616BF3215 /* LyricsKaraokeView.swift */; };
@@ -74,6 +75,7 @@
 		BB593A8B584E6B7C3FA5F068 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		C6BE6FB0E700B1CED36C7C1B /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		CBE23AC4D7EDD85FEDA7A275 /* EqualizerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerSheet.swift; sourceTree = "<group>"; };
+		CF3C8688B7D242E207D8F522 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		D239DB74F86D545D75B5009D /* MiniPlayerPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerPill.swift; sourceTree = "<group>"; };
 		E1727C5A27D2957DCA73DB0B /* ScrollCollapseModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollCollapseModel.swift; sourceTree = "<group>"; };
 		E60D9FBA854AD93343DC1CAA /* ArtistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistDetailView.swift; sourceTree = "<group>"; };
@@ -108,6 +110,7 @@
 				0377A4322074B3AB60E707D0 /* ArtworkPalette.swift */,
 				3A01EAA6B95F69CFEFA5E198 /* ArtworkView.swift */,
 				E9BB4293195678CB51B0213D /* CanvasMotionView.swift */,
+				CF3C8688B7D242E207D8F522 /* DesignSystem.swift */,
 				CBE23AC4D7EDD85FEDA7A275 /* EqualizerSheet.swift */,
 				FF5F403902913F501FA00339 /* HomeView.swift */,
 				C6BE6FB0E700B1CED36C7C1B /* LibraryView.swift */,
@@ -245,6 +248,7 @@
 				011BB35109335A9932CFC5D5 /* CanvasMotionView.swift in Sources */,
 				F6D5234760DDDBF27F57988C /* CanvasService.swift in Sources */,
 				ECAAA543EE1C3506ACB2EE31 /* ChromeCollapse.swift in Sources */,
+				B2915B26BF0F6D09A90B310D /* DesignSystem.swift in Sources */,
 				1AF64685F0333C0438C89997 /* EqualizerEngine.swift in Sources */,
 				A9356AE5DADE52C3F4B71938 /* EqualizerSheet.swift in Sources */,
 				FD575C762948058CB74EA3CF /* HomeView.swift in Sources */,

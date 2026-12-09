@@ -50,10 +50,7 @@ struct HomeView: View {
 
         ZStack(alignment: .top) {
             // Calm, rich ambient backdrop tinted from the current or featured track's ArtworkPalette
-            HomeAmbientBackdrop(
-                palette: heroPalette,
-                colorScheme: colorScheme
-            )
+            SurAmbientPaletteBackground(palette: heroPalette)
 
             VStack(spacing: 0) {
                 // Collapsing Header + Pinned Search Pill (20pt side margins)
@@ -142,11 +139,14 @@ struct HomeView: View {
                         LazyVStack(alignment: .leading, spacing: 28) {
                             // 1. Mood Filter Chips
                             ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
+                                HStack(spacing: SurTokens.Spacing.xs) {
                                     ForEach(moods, id: \.self) { mood in
                                         let active = selectedMood == mood
-                                        Button {
-                                            Haptics.selection()
+                                        SurPillChip(
+                                            title: mood,
+                                            isSelected: active,
+                                            activeColor: heroPalette.primary
+                                        ) {
                                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
                                                 if active {
                                                     selectedMood = nil
@@ -165,21 +165,10 @@ struct HomeView: View {
                                                     }
                                                 }
                                             }
-                                        } label: {
-                                            Text(mood)
-                                                .font(.subheadline.weight(.semibold))
-                                                .padding(.horizontal, 16)
-                                                .padding(.vertical, 8)
-                                                .background(
-                                                    active ? heroPalette.primary : (colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06)),
-                                                    in: Capsule()
-                                                )
-                                                .foregroundStyle(active ? .white : .primary)
                                         }
-                                        .buttonStyle(SurPressScaleButtonStyle())
                                     }
                                 }
-                                .padding(.horizontal, 20)
+                                .padding(.horizontal, SurTokens.Spacing.page)
                             }
 
                             // Active Mood Feed (crossfaded)
@@ -678,29 +667,16 @@ struct HomeView: View {
     }
 
     private func artworkShelf(title: String, subtitle: String?, tracks: [Track], size: CGFloat, showSeeAll: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.title2.weight(.bold))
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+        VStack(alignment: .leading, spacing: SurTokens.Spacing.sm) {
+            if showSeeAll {
+                SurSectionHeader(title: title, subtitle: subtitle, accent: heroPalette.primary) {
+                    HomeShelfDetailView(title: title, tracks: tracks, library: library, player: player)
                 }
-                Spacer()
-                if showSeeAll {
-                    NavigationLink {
-                        HomeShelfDetailView(title: title, tracks: tracks, library: library, player: player)
-                    } label: {
-                        Text("See All")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(heroPalette.primary)
-                    }
-                }
+                .padding(.horizontal, SurTokens.Spacing.page)
+            } else {
+                SurSectionHeader(title: title, subtitle: subtitle, accent: heroPalette.primary)
+                    .padding(.horizontal, SurTokens.Spacing.page)
             }
-            .padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 14) {
@@ -709,26 +685,19 @@ struct HomeView: View {
                             Haptics.light()
                             player.play(track: track, in: tracks)
                         } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ArtworkView(track: track, cornerRadius: 14)
-                                    .frame(width: size, height: size)
-                                    .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
-                                Text(track.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Text(track.artist)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
-                            .frame(width: size, alignment: .leading)
+                            SurCoverCard(
+                                title: track.title,
+                                subtitle: track.artist,
+                                artworkURL: track.artworkURL,
+                                artworkData: track.artworkData,
+                                size: size
+                            )
                         }
                         .buttonStyle(SurPressScaleButtonStyle())
                     }
                 }
                 .scrollTargetLayout()
-                .padding(.horizontal, 20)
+                .padding(.horizontal, SurTokens.Spacing.page)
             }
             .scrollTargetBehavior(.viewAligned)
         }
@@ -881,40 +850,6 @@ struct TrackRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.98))
-    }
-}
-
-private struct HomeAmbientBackdrop: View {
-    let palette: ArtworkPalette
-    let colorScheme: ColorScheme
-
-    var body: some View {
-        ZStack {
-            Color.surSurfaceBackground
-
-            RadialGradient(
-                colors: [
-                    palette.primary.opacity(colorScheme == .dark ? 0.24 : 0.14),
-                    palette.secondary.opacity(colorScheme == .dark ? 0.10 : 0.05),
-                    .clear
-                ],
-                center: .topLeading,
-                startRadius: 20,
-                endRadius: 480
-            )
-
-            RadialGradient(
-                colors: [
-                    palette.tertiary.opacity(colorScheme == .dark ? 0.12 : 0.06),
-                    .clear
-                ],
-                center: .topTrailing,
-                startRadius: 10,
-                endRadius: 360
-            )
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
     }
 }
 
