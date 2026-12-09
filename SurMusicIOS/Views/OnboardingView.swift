@@ -1,39 +1,40 @@
 import SwiftUI
 
 struct OnboardingView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var isPresented: Bool
     @State private var preferences = AppPreferences.shared
     @State private var nameInput: String = ""
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color.surAccent.opacity(0.28), Color.black],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            SurAmbientPaletteBackground(palette: .fallback)
 
-            VStack(spacing: 24) {
+            VStack(spacing: SurTokens.Spacing.lg) {
                 Spacer()
 
                 SurMusicLoaderView(title: "", compact: false)
 
-                VStack(spacing: 8) {
+                VStack(spacing: SurTokens.Spacing.xs) {
                     Text("Welcome to Sur Music")
-                        .font(.largeTitle.weight(.bold))
-                        .foregroundStyle(.white)
+                        .font(SurTokens.TypeScale.pageTitle)
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.center)
                     Text("What should we call you?")
                         .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.72))
+                        .foregroundStyle(.secondary)
                 }
 
                 TextField("Your name", text: $nameInput)
                     .textFieldStyle(.plain)
-                    .padding(16)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 28)
+                    .padding(SurTokens.Spacing.md)
+                    .background(SurTokens.Colors.surfaceElevated(colorScheme), in: RoundedRectangle(cornerRadius: SurTokens.Radius.lg, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: SurTokens.Radius.lg, style: .continuous)
+                            .strokeBorder(SurTokens.Colors.stroke(colorScheme), lineWidth: 0.75)
+                    )
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, SurTokens.Spacing.xl)
 
                 Button {
                     Haptics.medium()
@@ -44,14 +45,16 @@ struct OnboardingView: View {
                     Text("Continue")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(Color.surAccent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .padding(.vertical, SurTokens.Spacing.md)
+                        .background(SurTokens.Colors.accent, in: RoundedRectangle(cornerRadius: SurTokens.Radius.lg, style: .continuous))
                         .foregroundStyle(.white)
                 }
-                .padding(.horizontal, 28)
+                .buttonStyle(SurPressScaleButtonStyle())
+                .padding(.horizontal, SurTokens.Spacing.xl)
 
                 Spacer()
             }
+            .padding(.horizontal, SurTokens.Spacing.page)
         }
     }
 }

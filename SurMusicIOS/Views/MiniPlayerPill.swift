@@ -53,7 +53,7 @@ struct MiniPlayerPill: View {
                     if let lyricLine = activeMiniLyricLine(for: player.currentTime) {
                         Text(lyricLine)
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.92))
+                            .foregroundStyle(.primary.opacity(0.90))
                             .lineLimit(1)
                     } else {
                         Text(track.artist)

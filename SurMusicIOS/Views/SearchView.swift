@@ -42,14 +42,7 @@ struct SearchView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            // Subtle ambient Liquid Glass glow at top
-            RadialGradient(
-                colors: [Color.surAccent.opacity(0.18), .clear],
-                center: .top,
-                startRadius: 10,
-                endRadius: 320
-            )
-            .ignoresSafeArea()
+            SurAmbientPaletteBackground(palette: .fallback)
 
             VStack(spacing: 0) {
                 // Modern iOS Liquid Glass Search Bar (opens keyboard only when tapped)
@@ -108,7 +101,7 @@ struct SearchView: View {
                     .padding(.vertical, 12)
                     .liquidGlassCapsule()
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, SurTokens.Spacing.page)
                 .padding(.top, 8)
                 .padding(.bottom, 10)
 
