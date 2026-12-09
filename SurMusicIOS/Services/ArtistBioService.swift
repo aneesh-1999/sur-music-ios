@@ -16,6 +16,7 @@ actor ArtistBioService {
     private var memoryCache: [String: CachedEntry] = [:]
     private var inFlight: [String: Task<LastWaveOnlineService.ArtistAboutInfo?, Never>] = [:]
     private var hasLoadedDiskCache = false
+    private var lastMusicBrainzRequestAt: Date = .distantPast
 
     private let cacheURL: URL = {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -68,6 +69,8 @@ actor ArtistBioService {
         let cleanName = artist.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else { return nil }
 
+        var wikiInfo: LastWaveOnlineService.ArtistAboutInfo?
+
         // 1. Try English Wikipedia first
         if let wiki = await searchAndVerifyWikipedia(
             query: cleanName,
@@ -76,30 +79,97 @@ actor ArtistBioService {
             topSongs: topSongs,
             albums: albums
         ) {
-            return wiki
-        }
-
-        // 2. Try Wikidata (also resolves Nepali/Devanagari labels & newiki sitelinks)
-        if let wdResult = await resolveViaWikidata(
+            wikiInfo = wiki
+        } else if let wdResult = await resolveViaWikidata(
             name: cleanName,
             topSongs: topSongs,
             albums: albums
         ) {
-            return wdResult
-        }
-
-        // 3. Try Nepali Wikipedia directly (Devanagari or transliterated title)
-        if let neWiki = await searchAndVerifyWikipedia(
+            // 2. Wikidata (also resolves Nepali/Devanagari labels & newiki sitelinks)
+            wikiInfo = wdResult
+        } else if let neWiki = await searchAndVerifyWikipedia(
             query: cleanName,
             expectedName: cleanName,
             host: "ne.wikipedia.org",
             topSongs: topSongs,
             albums: albums
         ) {
-            return neWiki
+            // 3. Nepali Wikipedia directly
+            wikiInfo = neWiki
         }
 
-        return nil
+        // 4. Optional MusicBrainz enrichment (1 req/sec limit + User-Agent)
+        let mbFacts = await fetchMusicBrainzFacts(name: cleanName)
+        return merge(existing: wikiInfo, external: mbFacts)
+    }
+
+    private func fetchMusicBrainzFacts(name: String) async -> LastWaveOnlineService.ArtistAboutInfo? {
+        let elapsed = Date().timeIntervalSince(lastMusicBrainzRequestAt)
+        if elapsed < 1.1 {
+            let waitNs = UInt64((1.1 - elapsed) * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: waitNs)
+        }
+        lastMusicBrainzRequestAt = Date()
+
+        var comps = URLComponents(string: "https://musicbrainz.org/ws/2/artist/")!
+        comps.queryItems = [
+            URLQueryItem(name: "query", value: "artist:\"\(name)\""),
+            URLQueryItem(name: "fmt", value: "json"),
+            URLQueryItem(name: "limit", value: "5")
+        ]
+        guard let url = comps.url,
+              let json = await getJSON(url: url),
+              let artists = json["artists"] as? [[String: Any]] else {
+            return nil
+        }
+
+        let normTarget = LastWaveOnlineService.normalizeArtistName(name)
+        guard let match = artists.first(where: {
+            let candidateName = ($0["name"] as? String) ?? ""
+            return LastWaveOnlineService.normalizeArtistName(candidateName) == normTarget
+        }) else {
+            return nil
+        }
+
+        let artistType = (match["type"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let originArea = ((match["area"] as? [String: Any])?["name"] as? String)
+            ?? (match["country"] as? String)
+
+        var activeYears: String?
+        if let life = match["life-span"] as? [String: Any],
+           let begin = life["begin"] as? String, !begin.isEmpty {
+            let startYear = String(begin.prefix(4))
+            let ended = (life["ended"] as? Bool) ?? false
+            if let end = life["end"] as? String, !end.isEmpty {
+                activeYears = "\(startYear)–\(end.prefix(4))"
+            } else if !ended {
+                activeYears = "\(startYear)–present"
+            } else {
+                activeYears = startYear
+            }
+        }
+
+        var genres: [String] = []
+        if let tags = match["tags"] as? [[String: Any]] {
+            let sorted = tags.sorted { (($0["count"] as? Int) ?? 0) > (($1["count"] as? Int) ?? 0) }
+            genres = sorted.prefix(3).compactMap { ($0["name"] as? String)?.capitalized }
+        }
+
+        guard artistType != nil || originArea != nil || activeYears != nil || !genres.isEmpty else {
+            return nil
+        }
+
+        return LastWaveOnlineService.ArtistAboutInfo(
+            bio: nil,
+            sourceName: nil,
+            sourceURL: nil,
+            imageURL: nil,
+            subscriberCount: nil,
+            origin: originArea,
+            genres: genres,
+            activeYears: activeYears,
+            artistType: artistType
+        )
     }
 
     private func resolveViaWikidata(
