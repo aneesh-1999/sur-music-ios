@@ -32,7 +32,14 @@ struct SettingsView: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var isEditingName = false
     @State private var currentAppIconName: String? = UIApplication.shared.alternateIconName
+    @State private var searchText: String = ""
     @FocusState private var nameFieldFocused: Bool
+
+    private func matchesSearch(_ sectionTitle: String, keywords: String = "") -> Bool {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty { return true }
+        return sectionTitle.localizedCaseInsensitiveContains(q) || keywords.localizedCaseInsensitiveContains(q)
+    }
 
     private struct AppIconOption: Identifiable {
         let id: String
@@ -65,27 +72,46 @@ struct SettingsView: View {
             .ignoresSafeArea()
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 22) {
+                VStack(spacing: SurTokens.Spacing.lg) {
                     // Top floating bar (when presented as sheet)
                     if isSheet {
                         HStack {
-                            Text("Account")
+                            Text("Account & Settings")
                                 .font(.title2.weight(.bold))
                             Spacer()
-                            Button {
-                                Haptics.light()
+                            SurRoundIconButton(
+                                systemName: "xmark",
+                                size: 34,
+                                iconSize: 14,
+                                accessibilityLabel: "Close Settings"
+                            ) {
                                 dismiss()
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(.primary)
-                                    .frame(width: 34, height: 34)
-                                    .liquidGlassCircle(interactive: true)
                             }
-                            .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.9))
                         }
                         .padding(.top, 8)
                     }
+
+                    // Search Settings Pill
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        TextField("Search settings...", text: $searchText)
+                            .font(.subheadline)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if !searchText.isEmpty {
+                            Button {
+                                searchText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
 
                     if let statusBanner {
                         HStack(spacing: 8) {
@@ -102,11 +128,13 @@ struct SettingsView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
-                    // 1. Centered Hero Profile Card
-                    profileHeroSection
+                    if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        profileHeroSection
+                    }
 
                     // 2. Appearance Section (Visual Surface Cards + Accent Palette)
-                    settingsSection(title: "Appearance") {
+                    if matchesSearch("Appearance", keywords: "theme accent color icon dark light") {
+                        settingsSection(title: "Appearance") {
                         VStack(alignment: .leading, spacing: 14) {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) {
@@ -225,8 +253,11 @@ struct SettingsView: View {
                         }
                     }
 
+                    }
+
                     // 3. Audio & Equalizer Section
-                    settingsSection(title: "Audio & Playback") {
+                    if matchesSearch("Audio & Playback", keywords: "crossfade audio equalizer eq") {
+                        settingsSection(title: "Audio & Playback") {
                         VStack(spacing: 0) {
                             Button {
                                 Haptics.light()
@@ -269,8 +300,11 @@ struct SettingsView: View {
                         }
                     }
 
+                    }
+
                     // 4. Lyrics & Video Section
-                    settingsSection(title: "Lyrics & Video") {
+                    if matchesSearch("Lyrics & Video", keywords: "karaoke scroll canvas wavy seek quality") {
+                        settingsSection(title: "Lyrics & Video") {
                         VStack(spacing: 0) {
                             settingsToggleRow(
                                 icon: "sparkles.tv",
@@ -335,8 +369,11 @@ struct SettingsView: View {
                         }
                     }
 
+                    }
+
                     // 5. Storage & Backup Section
-                    settingsSection(title: "Storage & Backup") {
+                    if matchesSearch("Storage & Backup", keywords: "downloads cache backup export import clear") {
+                        settingsSection(title: "Storage & Backup") {
                         let summary = library.downloadedStorageSummary()
                         VStack(spacing: 0) {
                             HStack(spacing: 12) {
@@ -421,8 +458,11 @@ struct SettingsView: View {
                         }
                     }
 
+                    }
+
                     // 6. About Sur Music & Creator (Developer Code Card)
-                    settingsSection(title: "About & Creator") {
+                    if matchesSearch("About & Creator", keywords: "github website version") {
+                        settingsSection(title: "About & Creator") {
                         VStack(spacing: 0) {
                             // Code-style Creator Header
                             VStack(alignment: .leading, spacing: 12) {
@@ -536,8 +576,11 @@ struct SettingsView: View {
                         }
                     }
 
+                    }
+
                     // 7. Special Thanks & Credits
-                    settingsSection(title: "Credits & Gratitude") {
+                    if matchesSearch("Credits & Gratitude", keywords: "sponsorblock wikipedia") {
+                        settingsSection(title: "Credits & Gratitude") {
                         VStack(spacing: 0) {
                             HStack(spacing: 10) {
                                 Image(systemName: "heart.fill")
@@ -576,8 +619,9 @@ struct SettingsView: View {
                             )
                         }
                     }
+                    }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, SurTokens.Spacing.page)
                 .padding(.bottom, player.currentTrack != nil ? 120 : 32)
             }
             .trackChromeScroll(coordinateSpaceName: "settingsScroll")
