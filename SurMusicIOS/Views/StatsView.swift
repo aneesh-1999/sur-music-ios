@@ -1,59 +1,94 @@
 import SwiftUI
+import Charts
 
-/// Last.fm / Apple Music Replay-inspired Listening Statistics dashboard for iPhone.
+/// Personal Wrapped-style Listening Statistics dashboard for iPhone.
 struct StatsView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var library: MusicLibraryStore
     @Bindable var player: AudioPlayerEngine
 
-    enum StatsScope: String, CaseIterable, Identifiable {
+    enum StatsPeriod: String, CaseIterable, Identifiable {
+        case week = "Week"
+        case month = "Month"
         case allTime = "All Time"
-        case recent = "Recent"
-        case favorites = "Favorites"
         var id: String { rawValue }
     }
 
-    @State private var scope: StatsScope = .allTime
+    @State private var period: StatsPeriod = .allTime
+    @State private var palette: ArtworkPalette = .fallback
+    @State private var chartProgress: Double = 0
+
+    private var allKnownTracks: [Track] {
+        var seen = Set<String>()
+        var combined: [Track] = []
+        for track in library.tracks + library.recentlyPlayed {
+            let key = track.videoId ?? track.url.absoluteString
+            if seen.insert(key).inserted {
+                combined.append(track)
+            }
+        }
+        return combined
+    }
 
     private var sourceTracks: [Track] {
-        switch scope {
-        case .allTime:
-            var seen = Set<String>()
-            var combined: [Track] = []
-            for track in library.tracks + library.recentlyPlayed {
-                let key = track.videoId ?? track.url.absoluteString
-                if seen.insert(key).inserted {
-                    combined.append(track)
-                }
+        let now = Date()
+        let cutoff: Date? = {
+            switch period {
+            case .week: return Calendar.current.date(byAdding: .day, value: -7, to: now)
+            case .month: return Calendar.current.date(byAdding: .day, value: -30, to: now)
+            case .allTime: return nil
             }
-            return combined
-        case .recent:
-            return library.recentlyPlayed
-        case .favorites:
-            return library.favoriteTracks
+        }()
+        guard let cutoff else { return allKnownTracks }
+        return allKnownTracks.filter { track in
+            if let played = track.lastPlayedAt {
+                return played >= cutoff
+            }
+            return false
         }
     }
 
     private var totalPlays: Int {
-        let countSum = sourceTracks.reduce(0) { $0 + max($1.playCount, scope == .recent ? 1 : 0) }
-        return max(countSum, scope == .recent ? library.recentlyPlayed.count : 0)
+        sourceTracks.reduce(0) { $0 + max($1.playCount, $1.lastPlayedAt != nil ? 1 : 0) }
     }
 
-    private var totalListeningSeconds: TimeInterval {
-        sourceTracks.reduce(0) { acc, track in
-            let plays = max(track.playCount, scope == .recent ? 1 : 0)
+    private var totalListeningMinutes: Int {
+        let secs = sourceTracks.reduce(0.0) { acc, track in
+            let plays = max(track.playCount, track.lastPlayedAt != nil ? 1 : 0)
             let dur = track.duration > 0 ? track.duration : 210
             return acc + (Double(plays) * dur)
         }
+        return Int((secs / 60).rounded())
     }
 
-    private var formattedListeningTime: String {
-        let totalMinutes = Int((totalListeningSeconds / 60).rounded())
-        let hours = totalMinutes / 60
-        let mins = totalMinutes % 60
-        if hours > 0 {
-            return "\(hours)h \(mins)m"
+    private var hourlyBuckets: [(hour: Int, label: String, plays: Int)] {
+        var counts = Array(repeating: 0, count: 24)
+        var hasDates = false
+        for track in sourceTracks {
+            guard let date = track.lastPlayedAt else { continue }
+            hasDates = true
+            let hour = Calendar.current.component(.hour, from: date)
+            counts[hour] += max(1, track.playCount)
         }
-        return "\(mins)m"
+        guard hasDates else { return [] }
+        // Group into 4-hour blocks for clean readability
+        let labels = ["12a", "4a", "8a", "12p", "4p", "8p"]
+        return (0..<6).map { block in
+            let start = block * 4
+            let sum = counts[start..<(start + 4)].reduce(0, +)
+            return (start, labels[block], sum)
+        }
+    }
+
+    private var genreBreakdown: [(genre: String, plays: Int)] {
+        var counts: [String: Int] = [:]
+        for track in sourceTracks {
+            let g = track.genre.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !g.isEmpty else { continue }
+            counts[g, default: 0] += max(1, track.playCount)
+        }
+        return counts.map { ($0.key, $0.value) }.sorted { $0.1 > $1.1 }.prefix(5).map { $0 }
     }
 
     private struct RankedArtist: Identifiable {
@@ -90,7 +125,7 @@ struct StatsView: View {
 
     private var topTracks: [Track] {
         sourceTracks
-            .filter { $0.playCount > 0 || scope == .recent || scope == .favorites }
+            .filter { $0.playCount > 0 || $0.lastPlayedAt != nil }
             .sorted {
                 if $0.playCount != $1.playCount { return $0.playCount > $1.playCount }
                 return ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast)
@@ -136,83 +171,144 @@ struct StatsView: View {
         .sorted { $0.plays > $1.plays }
     }
 
+    private var shareSummaryText: String {
+        var lines = ["My Sur Music \(period.rawValue) Replay:"]
+        lines.append("• \(totalListeningMinutes) minutes listened (\(totalPlays) plays)")
+        if let artist = topArtists.first {
+            lines.append("• Top Artist: \(artist.name)")
+        }
+        if let song = topTracks.first {
+            lines.append("• Top Song: \(song.title) — \(song.artist)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
-            RadialGradient(
-                colors: [Color.surAccent.opacity(0.20), .clear],
-                center: .topTrailing,
-                startRadius: 10,
-                endRadius: 340
-            )
-            .ignoresSafeArea()
+            SurAmbientPaletteBackground(palette: palette)
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 22) {
-                    // Header
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Stats")
-                            .font(.largeTitle.weight(.bold))
-                        Text("Your listening activity & top replays")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: SurTokens.Spacing.lg) {
+                    // Header + Share
+                    HStack(alignment: .center) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Stats")
+                                .font(SurTokens.TypeScale.pageTitle)
+                            Text("Your personal listening recap")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if totalPlays > 0 {
+                            ShareLink(item: shareSummaryText) {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                    .frame(width: 40, height: 40)
+                                    .background(SurTokens.Colors.surfaceElevated(colorScheme), in: Circle())
+                            }
+                            .accessibilityLabel("Share Stats Summary")
+                        }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, SurTokens.Spacing.page)
                     .padding(.top, 6)
 
-                    // Scope Filter Pills
-                    HStack(spacing: 8) {
-                        ForEach(StatsScope.allCases) { item in
-                            let active = scope == item
-                            Button {
-                                Haptics.selection()
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                    scope = item
+                    // Period Selector Pills
+                    HStack(spacing: SurTokens.Spacing.xs) {
+                        ForEach(StatsPeriod.allCases) { item in
+                            SurPillChip(
+                                title: item.rawValue,
+                                isSelected: period == item,
+                                activeColor: palette.primary
+                            ) {
+                                withAnimation(reduceMotion ? nil : SurTokens.Motion.transition) {
+                                    period = item
+                                    chartProgress = 0
                                 }
-                            } label: {
-                                Text(item.rawValue)
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 9)
-                                    .background(active ? Color.surAccent : Color.primary.opacity(0.08), in: Capsule())
-                                    .foregroundStyle(active ? .white : .primary)
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.65)) {
+                                    chartProgress = 1
+                                }
                             }
-                            .buttonStyle(SurPressScaleButtonStyle())
                         }
                     }
-                    .padding(.horizontal, 16)
-
-                    // 2x2 Summary KPI Cards
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        kpiCard(title: "Total Plays", value: "\(totalPlays)", icon: "play.circle.fill", tint: Color.surAccent)
-                        kpiCard(title: "Time Listened", value: formattedListeningTime, icon: "clock.fill", tint: .purple)
-                        kpiCard(title: "Artists Heard", value: "\(topArtists.count)", icon: "person.2.fill", tint: .blue)
-                        kpiCard(title: "Favorites", value: "\(library.favoriteTracks.count)", icon: "heart.fill", tint: .pink)
-                    }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, SurTokens.Spacing.page)
 
                     if topTracks.isEmpty && topArtists.isEmpty {
-                        ContentUnavailableView(
-                            "No Listening Stats Yet",
-                            systemImage: "chart.bar.xaxis",
-                            description: Text("Play a few songs on Sur Music to see your top tracks, artists, and listening time.")
-                        )
-                        .padding(.top, 36)
+                        SurSurfaceCard {
+                            SurEmptyState(
+                                icon: "chart.bar.xaxis",
+                                title: "Not Enough Data for \(period.rawValue)",
+                                message: "Play a few songs on Sur Music to build your listening charts, top artists, and time recap."
+                            )
+                        }
+                        .padding(.horizontal, SurTokens.Spacing.page)
                     } else {
-                        // #1 Top Artist Spotlight
-                        if let leadArtist = topArtists.first {
-                            topArtistSpotlight(artist: leadArtist)
-                                .padding(.horizontal, 16)
+                        // Wrapped Summary Hero Card
+                        wrappedSummaryCard
+                            .padding(.horizontal, SurTokens.Spacing.page)
+
+                        // Listening by Time of Day (Swift Charts)
+                        if !hourlyBuckets.isEmpty {
+                            VStack(alignment: .leading, spacing: SurTokens.Spacing.sm) {
+                                SurSectionHeader(
+                                    title: "Listening Rhythm",
+                                    subtitle: "Plays by time of day",
+                                    accent: palette.primary
+                                )
+                                .padding(.horizontal, SurTokens.Spacing.page)
+
+                                SurSurfaceCard(tint: palette.primary) {
+                                    Chart(hourlyBuckets, id: \.hour) { bucket in
+                                        BarMark(
+                                            x: .value("Time", bucket.label),
+                                            y: .value("Plays", Double(bucket.plays) * chartProgress)
+                                        )
+                                        .foregroundStyle(
+                                            LinearGradient(
+                                                colors: [palette.primary, palette.secondary],
+                                                startPoint: .bottom,
+                                                endPoint: .top
+                                            )
+                                        )
+                                        .cornerRadius(6)
+                                    }
+                                    .frame(height: 160)
+                                    .padding(SurTokens.Spacing.md)
+                                }
+                                .padding(.horizontal, SurTokens.Spacing.page)
+                            }
                         }
 
-                        // Top Artists Shelf
+                        // Genre Breakdown (only if genre tags exist)
+                        if !genreBreakdown.isEmpty {
+                            VStack(alignment: .leading, spacing: SurTokens.Spacing.sm) {
+                                SurSectionHeader(title: "Top Genres", accent: palette.primary)
+                                    .padding(.horizontal, SurTokens.Spacing.page)
+
+                                SurSurfaceCard {
+                                    Chart(genreBreakdown, id: \.genre) { item in
+                                        BarMark(
+                                            x: .value("Plays", Double(item.plays) * chartProgress),
+                                            y: .value("Genre", item.genre)
+                                        )
+                                        .foregroundStyle(palette.primary)
+                                        .cornerRadius(5)
+                                    }
+                                    .frame(height: CGFloat(genreBreakdown.count * 34 + 16))
+                                    .padding(SurTokens.Spacing.md)
+                                }
+                                .padding(.horizontal, SurTokens.Spacing.page)
+                            }
+                        }
+
+                        // Top Artists Carousel
                         if !topArtists.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Top Artists")
-                                    .font(.title3.weight(.bold))
-                                    .padding(.horizontal, 16)
+                            VStack(alignment: .leading, spacing: SurTokens.Spacing.sm) {
+                                SurSectionHeader(title: "Top Artists", accent: palette.primary)
+                                    .padding(.horizontal, SurTokens.Spacing.page)
 
                                 ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 14) {
+                                    LazyHStack(spacing: 14) {
                                         ForEach(Array(topArtists.prefix(12).enumerated()), id: \.element.id) { index, artist in
                                             NavigationLink {
                                                 ArtistDetailView(
@@ -260,7 +356,7 @@ struct StatsView: View {
                                             .buttonStyle(SurPressScaleButtonStyle())
                                         }
                                     }
-                                    .padding(.horizontal, 16)
+                                    .padding(.horizontal, SurTokens.Spacing.page)
                                 }
                             }
                         }
@@ -268,25 +364,15 @@ struct StatsView: View {
                         // Most Played Songs
                         if !topTracks.isEmpty {
                             let maxPlays = max(topTracks.first?.playCount ?? 1, 1)
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Text("Most Played Songs")
-                                        .font(.title3.weight(.bold))
-                                    Spacer()
-                                    Button("Play Top") {
-                                        Haptics.light()
-                                        player.play(track: topTracks[0], in: topTracks)
-                                    }
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .liquidGlassCapsule()
+                            VStack(alignment: .leading, spacing: SurTokens.Spacing.sm) {
+                                SurSectionHeader(title: "Top Songs", accent: palette.primary, seeAllTitle: "Play Top") {
+                                    player.play(track: topTracks[0], in: topTracks)
                                 }
-                                .padding(.horizontal, 16)
+                                .padding(.horizontal, SurTokens.Spacing.page)
 
-                                VStack(spacing: 8) {
+                                LazyVStack(spacing: 8) {
                                     ForEach(Array(topTracks.prefix(12).enumerated()), id: \.element.id) { idx, track in
-                                        let plays = max(track.playCount, scope == .recent ? 1 : 0)
+                                        let plays = max(track.playCount, track.lastPlayedAt != nil ? 1 : 0)
                                         let ratio = min(1.0, Double(plays) / Double(maxPlays))
 
                                         Button {
@@ -431,8 +517,78 @@ struct StatsView: View {
             }
             .trackChromeScroll(coordinateSpaceName: "statsScroll")
         }
-        .background(Color.surSurfaceBackground)
+        .background(SurTokens.Colors.surfaceBase)
         .toolbar(.hidden, for: .navigationBar)
+        .task(id: topTracks.first?.id) {
+            if let top = topTracks.first {
+                palette = await ArtworkPaletteExtractor.shared.palette(for: top)
+            }
+            if reduceMotion {
+                chartProgress = 1
+            } else {
+                withAnimation(.easeOut(duration: 0.7)) {
+                    chartProgress = 1
+                }
+            }
+        }
+    }
+
+    private var wrappedSummaryCard: some View {
+        ZStack(alignment: .bottomLeading) {
+            LinearGradient(
+                colors: [palette.primary.opacity(0.92), palette.secondary.opacity(0.70), Color.black.opacity(0.88)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            VStack(alignment: .leading, spacing: SurTokens.Spacing.sm) {
+                Text("\(period.rawValue.uppercased()) RECAP")
+                    .font(SurTokens.TypeScale.badge)
+                    .tracking(1.1)
+                    .foregroundStyle(.white.opacity(0.85))
+
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(totalListeningMinutes)")
+                        .font(.system(size: 46, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .contentTransition(.numericText())
+                    Text("min listened · \(totalPlays) plays")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.82))
+                }
+
+                Divider().overlay(Color.white.opacity(0.2))
+
+                HStack(spacing: SurTokens.Spacing.md) {
+                    if let artist = topArtists.first {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("TOP ARTIST")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.white.opacity(0.7))
+                            Text(artist.name)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    if let song = topTracks.first {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("TOP SONG")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.white.opacity(0.7))
+                            Text(song.title)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .padding(SurTokens.Spacing.page)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: SurTokens.Radius.hero, style: .continuous))
+        .shadow(color: palette.primary.opacity(0.22), radius: 14, y: 6)
     }
 
     private func kpiCard(title: String, value: String, icon: String, tint: Color) -> some View {
