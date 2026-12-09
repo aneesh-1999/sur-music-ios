@@ -242,14 +242,14 @@ struct HomeView: View {
                                     madeForYouShelf(mixes: mixes)
                                 }
 
-                                // 6. Quick Picks (Personalized or Editorial)
+                                // 6. Quick Picks (2-column compact tile grid)
                                 if !activeQuickPicks.isEmpty {
-                                    VStack(alignment: .leading, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 12) {
                                         HStack(alignment: .bottom) {
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text("Quick Picks")
-                                                    .font(.title3.weight(.bold))
-                                                Text(isPersonalized ? "Personalized from what you listen to" : "Start radio from a song")
+                                                    .font(.title2.weight(.bold))
+                                                Text(isPersonalized ? "Personalized from what you listen to" : "Start radio in one tap")
                                                     .font(.caption)
                                                     .foregroundStyle(.secondary)
                                             }
@@ -259,13 +259,32 @@ struct HomeView: View {
                                                 player.play(track: activeQuickPicks[0], in: activeQuickPicks)
                                             }
                                             .font(.caption.weight(.semibold))
+                                            .foregroundStyle(heroPalette.primary)
                                             .padding(.horizontal, 12)
                                             .padding(.vertical, 6)
-                                            .liquidGlassCapsule()
+                                            .background(heroPalette.primary.opacity(0.14), in: Capsule())
                                         }
-                                        .padding(.horizontal, 16)
+                                        .padding(.horizontal, 20)
 
-                                        trackListSection(tracks: Array(activeQuickPicks.prefix(6)))
+                                        LazyVGrid(
+                                            columns: [
+                                                GridItem(.flexible(), spacing: 10),
+                                                GridItem(.flexible(), spacing: 10)
+                                            ],
+                                            spacing: 10
+                                        ) {
+                                            ForEach(Array(activeQuickPicks.prefix(8))) { track in
+                                                QuickPickTile(
+                                                    track: track,
+                                                    player: player,
+                                                    accent: heroPalette.primary,
+                                                    colorScheme: colorScheme
+                                                ) {
+                                                    player.play(track: track, in: activeQuickPicks)
+                                                }
+                                            }
+                                        }
+                                        .padding(.horizontal, 20)
                                     }
                                 }
 
@@ -734,5 +753,92 @@ private struct HomeAmbientBackdrop: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+}
+
+private struct QuickPickTile: View {
+    let track: Track
+    @Bindable var player: AudioPlayerEngine
+    let accent: Color
+    let colorScheme: ColorScheme
+    var onPlay: () -> Void
+
+    private var isCurrent: Bool {
+        guard let cur = player.currentTrack else { return false }
+        if let a = cur.videoId, let b = track.videoId { return a == b }
+        return cur.id == track.id
+    }
+
+    var body: some View {
+        Button {
+            Haptics.light()
+            onPlay()
+        } label: {
+            HStack(spacing: 10) {
+                ArtworkView(track: track, cornerRadius: 8)
+                    .frame(width: 48, height: 48)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isCurrent ? accent : .primary)
+                        .lineLimit(1)
+                    Text(track.artist)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+
+                if isCurrent {
+                    PlayingBarsIndicator(isPlaying: player.isPlaying, color: accent)
+                }
+            }
+            .padding(6)
+            .background(
+                (isCurrent
+                    ? accent.opacity(colorScheme == .dark ? 0.18 : 0.12)
+                    : (colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045))),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.97))
+    }
+}
+
+private struct PlayingBarsIndicator: View {
+    let isPlaying: Bool
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase = false
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<3, id: \.self) { idx in
+                let h: CGFloat = (isPlaying && !reduceMotion)
+                    ? (phase ? [12, 6, 10][idx] : [5, 13, 7][idx])
+                    : [8, 11, 6][idx]
+                Capsule()
+                    .fill(color)
+                    .frame(width: 2.5, height: h)
+            }
+        }
+        .frame(width: 14, height: 14, alignment: .bottom)
+        .onAppear {
+            if isPlaying && !reduceMotion {
+                withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) {
+                    phase.toggle()
+                }
+            }
+        }
+        .onChange(of: isPlaying) { _, playing in
+            if playing && !reduceMotion {
+                withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) {
+                    phase.toggle()
+                }
+            }
+        }
     }
 }
