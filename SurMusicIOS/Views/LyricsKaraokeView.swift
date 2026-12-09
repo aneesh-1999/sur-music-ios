@@ -64,7 +64,7 @@ struct LyricsKaraokeView: View {
                                     .id(line.id)
                                 }
                             }
-                            .padding(.top, isImmersive ? 56 : 24)
+                            .padding(.top, 16)
                             .padding(.bottom, 180)
                         }
                         .simultaneousGesture(

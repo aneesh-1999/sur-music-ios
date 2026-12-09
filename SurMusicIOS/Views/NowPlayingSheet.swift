@@ -59,11 +59,8 @@ struct NowPlayingSheet: View {
                 .ignoresSafeArea()
 
                 VStack(spacing: 12) {
-                    // Top Bar: Standard Now Playing grabber vs LastWave Mini Track Header (in Lyrics / Up Next)
-                    if !(mode == .lyrics && lyricsImmersive) {
-                        topHeader(track: track)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
+                    // Top Bar: Visible in all modes (including full-screen Lyrics, matching Apple Music)
+                    topHeader(track: track)
 
                     // Main Content Area: ZStack keeps stages mounted with opacity/offset transitions (no if/else insertion)
                     ZStack {
@@ -661,6 +658,9 @@ struct NowPlayingSheet: View {
         } else {
             cancelImmersiveTimer()
         }
+        if targetMode == .queue {
+            player.ensureUpNextPopulatedIfNeeded()
+        }
         let delayNs: UInt64 = reduceMotion ? 240_000_000 : 510_000_000
         modeTransitionTask = Task {
             try? await Task.sleep(nanoseconds: delayNs)
@@ -970,7 +970,10 @@ struct NowPlayingSheet: View {
             )
             .onChange(of: mode) { _, newMode in
                 if newMode == .queue {
-                    proxy.scrollTo("currentSongQueueRow", anchor: .top)
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 50_000_000)
+                        proxy.scrollTo("currentSongQueueRow", anchor: .top)
+                    }
                 }
             }
         }

@@ -563,6 +563,11 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         history.removeAll()
     }
 
+    func ensureUpNextPopulatedIfNeeded() {
+        guard upNext.isEmpty, autoPlayRelated, let current = currentTrack, current.isOnline else { return }
+        prefetchRelatedTracks(for: current)
+    }
+
     func jumpToQueuedTrack(_ track: Track) {
         guard let idx = upNext.firstIndex(where: { $0.id == track.id }) else { return }
         if let current = currentTrack {
