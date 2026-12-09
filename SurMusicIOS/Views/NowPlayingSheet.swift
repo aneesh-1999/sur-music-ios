@@ -234,44 +234,28 @@ struct NowPlayingSheet: View {
                 .padding(.top, 6)
 
             if isFullTabMode {
-                // LastWave-style Mini Track Header in Full-Screen Lyrics & Queue
+                // Apple Music-style Track Header in Lyrics & Queue (no back chevron, 60pt artwork + title/artist + star & 3-dot)
                 HStack(spacing: 12) {
-                    Button {
-                        Haptics.light()
-                        switchMode(to: .artwork)
-                    } label: {
-                        glassCircleIcon("chevron.left", size: 15, weight: .bold)
-                    }
-                    .buttonStyle(SurPressScaleButtonStyle())
-
-                    ArtworkView(track: track, cornerRadius: isFullTabMode ? 8 : 16)
-                        .frame(width: 42, height: 42)
+                    ArtworkView(track: track, cornerRadius: isFullTabMode ? 10 : 16)
+                        .frame(width: 60, height: 60)
                         .matchedGeometryEffect(id: "nowPlayingArtwork", in: artworkNamespace, isSource: isFullTabMode)
                         .compositingGroup()
-                        .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+                        .shadow(color: .black.opacity(0.32), radius: 8, y: 3)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(track.title)
-                            .font(.subheadline.weight(.bold))
+                            .font(.headline.weight(.bold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         Text(track.artist)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.75))
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(1)
                     }
 
                     Spacer()
 
-                    Button {
-                        Haptics.medium()
-                        let stored = track.isOnline ? library.addOnlineTrack(track) : track
-                        library.toggleFavorite(trackID: stored.id)
-                    } label: {
-                        let fav = library.favoriteTracks.contains(where: { $0.id == track.id || ($0.videoId != nil && $0.videoId == track.videoId) })
-                        glassCircleIcon(fav ? "star.fill" : "star", size: 15, tint: fav ? palette.primary : .white)
-                    }
-                    .buttonStyle(SurPressScaleButtonStyle())
+                    favoriteAndMenuButtons(track: track)
                 }
             } else {
                 // Clean Apple Music iOS 26/27: grabber only, no extra top circles
@@ -298,6 +282,17 @@ struct NowPlayingSheet: View {
 
             Spacer()
 
+            favoriteAndMenuButtons(track: track)
+        }
+
+        transportControls
+    }
+
+    // MARK: - Shared Header Action Buttons (Star + Three-Dot)
+
+    @ViewBuilder
+    private func favoriteAndMenuButtons(track: Track) -> some View {
+        HStack(spacing: 12) {
             Button {
                 Haptics.medium()
                 let stored = track.isOnline ? library.addOnlineTrack(track) : track
@@ -305,7 +300,7 @@ struct NowPlayingSheet: View {
             } label: {
                 let fav = library.favoriteTracks.contains(where: { $0.id == track.id || ($0.videoId != nil && $0.videoId == track.videoId) })
                 Image(systemName: fav ? "star.fill" : "star")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(fav ? palette.primary : .white)
                     .frame(width: 34, height: 34)
                     .background(Color.white.opacity(0.14), in: Circle())
@@ -400,15 +395,13 @@ struct NowPlayingSheet: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 34, height: 34)
                     .background(Color.white.opacity(0.14), in: Circle())
             }
             .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.85))
         }
-
-        transportControls
     }
 
     // MARK: - Shared Apple Music Transport (Artwork, Video, Lyrics & Queue)
@@ -592,7 +585,7 @@ struct NowPlayingSheet: View {
     }
 
     private func artworkStage(track: Track, size: CGFloat) -> some View {
-        ArtworkView(track: track, cornerRadius: isFullTabMode ? 8 : 16)
+        ArtworkView(track: track, cornerRadius: isFullTabMode ? 10 : 16)
             .frame(width: size, height: size)
             .matchedGeometryEffect(id: "nowPlayingArtwork", in: artworkNamespace, isSource: !isFullTabMode)
             .compositingGroup()
