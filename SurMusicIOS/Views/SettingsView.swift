@@ -521,7 +521,7 @@ struct SettingsView: View {
                                             .foregroundStyle(.primary)
                                         Text("=")
                                             .foregroundStyle(.secondary)
-                                        Text("\"v1.0.0 (Liquid Glass)\"")
+                                        Text("\"v1.1.0 (Liquid Glass)\"")
                                             .foregroundStyle(.orange)
                                     }
                                     HStack(spacing: 6) {

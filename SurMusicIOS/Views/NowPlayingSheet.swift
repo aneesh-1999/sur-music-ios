@@ -47,6 +47,8 @@ struct NowPlayingSheet: View {
     @State private var showArtistChooser = false
     @State private var lyricsOffsetVersion: Int = 0
     @State private var historyHapticArmed: Bool = true
+    @State private var currentSongHeaderMinY: CGFloat = 0
+    @State private var wasInHistory: Bool = false
 
     private var isFullTabMode: Bool {
         mode == .lyrics || mode == .queue
@@ -1043,6 +1045,26 @@ struct NowPlayingSheet: View {
                     .padding(.vertical, 6)
                     .textCase(nil)
                     .id("currentSongQueueRow")
+                    .background {
+                        GeometryReader { g in
+                            let minY = g.frame(in: .named("upNextList")).minY
+                            Color.clear
+                                .onChange(of: minY) { oldY, newY in
+                                    currentSongHeaderMinY = newY
+                                    guard mode == .queue, !historyItems.isEmpty else { return }
+                                    if newY > 24 && !wasInHistory {
+                                        wasInHistory = true
+                                        Haptics.light()
+                                    } else if wasInHistory && newY <= 8 && oldY > newY {
+                                        wasInHistory = false
+                                        Haptics.medium()
+                                        withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
+                                            proxy.scrollTo("currentSongQueueRow", anchor: .top)
+                                        }
+                                    }
+                                }
+                        }
+                    }
                 }
 
                 // 4. Continue Playing Section + 5. Queue Rows
@@ -1121,6 +1143,7 @@ struct NowPlayingSheet: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
+            .coordinateSpace(name: "upNextList")
             .modifier(ScrollAtTopObserver(isAtTop: $queueAtTop))
             .mask(
                 LinearGradient(
