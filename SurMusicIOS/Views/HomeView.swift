@@ -219,25 +219,26 @@ struct HomeView: View {
                                 .transition(.opacity)
                             }
 
-                            // 3. Jump Back In
-                            if !library.recentlyPlayed.isEmpty {
-                                artworkShelf(title: "Jump Back In", subtitle: "Pick up where you left off", tracks: Array(library.recentlyPlayed.prefix(10)), size: 136)
+                            // 3. Recently Played (at the top when user has history)
+                            if selectedMood == nil, !library.recentlyPlayed.isEmpty {
+                                artworkShelf(
+                                    title: "Recently Played",
+                                    subtitle: "Pick up where you left off",
+                                    tracks: Array(library.recentlyPlayed.prefix(12)),
+                                    size: 138,
+                                    showSeeAll: library.recentlyPlayed.count > 4
+                                )
                             }
 
                             // 4. Artists You Follow
-                            if !library.followedArtists.isEmpty {
+                            if selectedMood == nil, !library.followedArtists.isEmpty {
                                 artistShelf(title: "Artists You Follow", subtitle: "Your favorite creators", artists: library.followedArtists)
                             }
 
-                            if isLoading {
-                                VStack(spacing: 10) {
-                                    ForEach(0..<5, id: \.self) { _ in
-                                        ShimmerSkeletonRow()
-                                    }
-                                }
-                                .padding(.horizontal, 16)
-                            } else {
-                                // 5. Made For You (Personalized Mixes like Sur Music macOS)
+                            if selectedMood == nil && isLoading {
+                                homeSkeletonSections
+                            } else if selectedMood == nil {
+                                // 5. Made For You (Large rounded mix cards with palette gradient + artwork stack)
                                 if let mixes = personalizedFeed?.mixes, !mixes.isEmpty {
                                     madeForYouShelf(mixes: mixes)
                                 }
@@ -327,15 +328,27 @@ struct HomeView: View {
 
                                 // 11. Global Discovery Shelves
                                 if !trendingTracks.isEmpty {
-                                    artworkShelf(title: "Trending Now", subtitle: "Top charts & viral hits", tracks: Array(trendingTracks.prefix(12)), size: 144)
+                                    trendingChartShelf(tracks: Array(trendingTracks.prefix(12)))
                                 }
 
                                 if !chillTracks.isEmpty {
-                                    artworkShelf(title: "Chill & Unwind", subtitle: nil, tracks: Array(chillTracks.prefix(12)), size: 138)
+                                    artworkShelf(
+                                        title: "Chill & Unwind",
+                                        subtitle: "Low-key tracks for any hour",
+                                        tracks: Array(chillTracks.prefix(12)),
+                                        size: 152,
+                                        showSeeAll: chillTracks.count > 4
+                                    )
                                 }
 
                                 if !popHits.isEmpty {
-                                    artworkShelf(title: "Fresh Picks", subtitle: nil, tracks: Array(popHits.prefix(12)), size: 138)
+                                    artworkShelf(
+                                        title: "Pop Hits",
+                                        subtitle: "Fresh picks & global favorites",
+                                        tracks: Array(popHits.prefix(12)),
+                                        size: 152,
+                                        showSeeAll: popHits.count > 4
+                                    )
                                 }
                             }
                         }
@@ -457,18 +470,18 @@ struct HomeView: View {
     }
 
     private func madeForYouShelf(mixes: [LastWaveOnlineService.PersonalizedMix]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Made for You")
-                    .font(.title3.weight(.bold))
+                    .font(.title2.weight(.bold))
                 Text("Personalized mixes updated from your listening")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
+                LazyHStack(spacing: 14) {
                     ForEach(mixes) { mix in
                         Button {
                             Haptics.light()
@@ -477,116 +490,215 @@ struct HomeView: View {
                             }
                         } label: {
                             ZStack(alignment: .bottomLeading) {
-                                if let cover = mix.tracks.first {
-                                    ArtworkView(track: cover, cornerRadius: 18)
-                                        .frame(width: 172, height: 194)
-                                        .clipped()
-                                } else {
-                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                        .fill(Color.surAccent.opacity(0.28))
-                                        .frame(width: 172, height: 194)
-                                }
-
                                 LinearGradient(
-                                    colors: [.clear, .black.opacity(0.45), .black.opacity(0.88)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
+                                    colors: [
+                                        heroPalette.primary.opacity(0.85),
+                                        heroPalette.secondary.opacity(0.62),
+                                        Color.black.opacity(0.9)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
                                 )
 
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(mix.tag.uppercased())
-                                        .font(.caption2.weight(.bold))
-                                        .tracking(0.8)
-                                        .foregroundStyle(Color.surAccent)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(.ultraThinMaterial, in: Capsule())
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack(alignment: .top) {
+                                        Text(mix.tag.uppercased())
+                                            .font(.caption2.weight(.bold))
+                                            .tracking(0.8)
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 4)
+                                            .background(.white.opacity(0.18), in: Capsule())
+
+                                        Spacer()
+
+                                        // Small fanned stack of artwork from the mix
+                                        let stackTracks = Array(mix.tracks.prefix(3))
+                                        ZStack(alignment: .trailing) {
+                                            ForEach(Array(stackTracks.enumerated().reversed()), id: \.offset) { idx, t in
+                                                ArtworkView(track: t, cornerRadius: 8)
+                                                    .frame(width: 56, height: 56)
+                                                    .offset(x: -CGFloat(idx) * 14, y: CGFloat(idx) * 3)
+                                                    .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+                                            }
+                                        }
+                                        .frame(width: 92, height: 64, alignment: .trailing)
+                                    }
 
                                     Spacer()
 
                                     Text(mix.title)
-                                        .font(.headline.weight(.bold))
+                                        .font(.title3.weight(.bold))
                                         .foregroundStyle(.white)
                                         .lineLimit(2)
 
                                     Text(mix.subtitle)
                                         .font(.caption)
-                                        .foregroundStyle(.white.opacity(0.76))
+                                        .foregroundStyle(.white.opacity(0.8))
                                         .lineLimit(2)
                                 }
-                                .padding(12)
+                                .padding(16)
                             }
-                            .frame(width: 172, height: 194)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .frame(width: 236, height: 210)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .strokeBorder(.white.opacity(0.18), lineWidth: 0.8)
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
                             )
-                            .shadow(color: .black.opacity(0.22), radius: 10, y: 5)
+                            .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
                         }
                         .buttonStyle(SurPressScaleButtonStyle())
                     }
                 }
-                .padding(.horizontal, 16)
+                .scrollTargetLayout()
+                .padding(.horizontal, 20)
             }
+            .scrollTargetBehavior(.viewAligned)
+        }
+    }
+
+    private func trendingChartShelf(tracks: [Track]) -> some View {
+        let columns: [[(rank: Int, track: Track)]] = stride(from: 0, to: tracks.count, by: 3).map { start in
+            let end = min(start + 3, tracks.count)
+            return (start..<end).map { idx in (idx + 1, tracks[idx]) }
+        }
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Trending")
+                        .font(.title2.weight(.bold))
+                    Text("Top charts & viral hits")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                NavigationLink {
+                    HomeShelfDetailView(title: "Trending", tracks: tracks, library: library, player: player)
+                } label: {
+                    Text("See All")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(heroPalette.primary)
+                }
+            }
+            .padding(.horizontal, 20)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 16) {
+                    ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
+                        VStack(spacing: 8) {
+                            ForEach(column, id: \.track.id) { item in
+                                Button {
+                                    Haptics.light()
+                                    player.play(track: item.track, in: tracks)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Text("\(item.rank)")
+                                            .font(.title3.monospacedDigit().weight(.bold))
+                                            .foregroundStyle(item.rank <= 3 ? heroPalette.primary : .secondary)
+                                            .frame(width: 24, alignment: .leading)
+
+                                        ArtworkView(track: item.track, cornerRadius: 8)
+                                            .frame(width: 48, height: 48)
+
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.track.title)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Text(item.track.artist)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+
+                                        Spacer(minLength: 0)
+                                    }
+                                    .frame(width: 288, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.98))
+                            }
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, 20)
+            }
+            .scrollTargetBehavior(.viewAligned)
         }
     }
 
     private func artistShelf(title: String, subtitle: String?, artists: [LastWaveOnlineService.OnlineArtist]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.title3.weight(.bold))
+                    .font(.title2.weight(.bold))
                 if let subtitle {
                     Text(subtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
+                LazyHStack(spacing: 16) {
                     ForEach(artists) { artist in
                         NavigationLink {
                             ArtistDetailView(artist: artist, library: library, player: player)
                         } label: {
-                            VStack(spacing: 7) {
-                                ArtworkView(artworkURL: artist.artworkURL, cornerRadius: 44, symbolName: "person.fill")
-                                    .frame(width: 88, height: 88)
+                            VStack(spacing: 8) {
+                                ArtworkView(artworkURL: artist.artworkURL, cornerRadius: 46, symbolName: "person.fill")
+                                    .frame(width: 92, height: 92)
                                     .clipShape(Circle())
-                                    .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+                                    .shadow(color: .black.opacity(0.16), radius: 8, y: 4)
 
                                 Text(artist.name)
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.primary)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.center)
                             }
-                            .frame(width: 92)
+                            .frame(width: 96)
                         }
                         .buttonStyle(SurPressScaleButtonStyle())
                     }
                 }
-                .padding(.horizontal, 16)
+                .scrollTargetLayout()
+                .padding(.horizontal, 20)
             }
+            .scrollTargetBehavior(.viewAligned)
         }
     }
 
-    private func artworkShelf(title: String, subtitle: String?, tracks: [Track], size: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.title3.weight(.bold))
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+    private func artworkShelf(title: String, subtitle: String?, tracks: [Track], size: CGFloat, showSeeAll: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.title2.weight(.bold))
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if showSeeAll {
+                    NavigationLink {
+                        HomeShelfDetailView(title: title, tracks: tracks, library: library, player: player)
+                    } label: {
+                        Text("See All")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(heroPalette.primary)
+                    }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                LazyHStack(spacing: 14) {
                     ForEach(tracks) { track in
                         Button {
                             Haptics.light()
@@ -595,7 +707,7 @@ struct HomeView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 ArtworkView(track: track, cornerRadius: 14)
                                     .frame(width: size, height: size)
-                                    .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+                                    .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
                                 Text(track.title)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
@@ -603,15 +715,17 @@ struct HomeView: View {
                                 Text(track.artist)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
                             }
-                            .frame(width: size)
+                            .frame(width: size, alignment: .leading)
                         }
                         .buttonStyle(SurPressScaleButtonStyle())
                     }
                 }
-                .padding(.horizontal, 16)
+                .scrollTargetLayout()
+                .padding(.horizontal, 20)
             }
+            .scrollTargetBehavior(.viewAligned)
         }
     }
 
@@ -623,7 +737,24 @@ struct HomeView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
+    }
+
+    private var homeSkeletonSections: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: 296)
+                .padding(.horizontal, 20)
+
+            VStack(spacing: 10) {
+                ForEach(0..<4, id: \.self) { _ in
+                    ShimmerSkeletonRow()
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .redacted(reason: .placeholder)
     }
 
     private func loadHome() async {
@@ -840,5 +971,29 @@ private struct PlayingBarsIndicator: View {
                 }
             }
         }
+    }
+}
+
+private struct HomeShelfDetailView: View {
+    let title: String
+    let tracks: [Track]
+    @Bindable var library: MusicLibraryStore
+    @Bindable var player: AudioPlayerEngine
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 6) {
+                ForEach(tracks) { track in
+                    TrackRowView(track: track, library: library, player: player) {
+                        player.play(track: track, in: tracks)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, player.currentTrack != nil ? 130 : 32)
+        }
+        .background(Color.surSurfaceBackground)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.large)
     }
 }
