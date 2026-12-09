@@ -12,6 +12,9 @@ struct LyricsKaraokeView: View {
     var isTransitioning: Bool = false
     var onUserInteraction: (() -> Void)? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .title) private var baseActiveSize: CGFloat = 29
+    @ScaledMetric(relativeTo: .title2) private var baseInactiveSize: CGFloat = 24
     @State private var result: LyricsResult?
     @State private var isLoading = true
     @State private var timingOffset: TimeInterval = 0
@@ -59,7 +62,8 @@ struct LyricsKaraokeView: View {
                                     .id(line.id)
                                 }
                             }
-                            .padding(.vertical, 48)
+                            .padding(.top, isImmersive ? 56 : 24)
+                            .padding(.bottom, 180)
                         }
                         .simultaneousGesture(
                             DragGesture(minimumDistance: 12)
@@ -69,19 +73,19 @@ struct LyricsKaraokeView: View {
                         )
                         .onChange(of: activeIndex) { _, newIdx in
                             guard !userPausedAutoScroll, !isTransitioning, result.lines.indices.contains(newIdx) else { return }
-                            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
-                                proxy.scrollTo(result.lines[newIdx].id, anchor: .center)
+                            withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.48, dampingFraction: 0.86)) {
+                                proxy.scrollTo(result.lines[newIdx].id, anchor: UnitPoint(x: 0.5, y: 0.28))
                             }
                         }
                         .onChange(of: isTransitioning) { wasTransitioning, nowTransitioning in
                             guard wasTransitioning, !nowTransitioning, !userPausedAutoScroll, result.lines.indices.contains(activeIndex) else { return }
-                            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
-                                proxy.scrollTo(result.lines[activeIndex].id, anchor: .center)
+                            withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.48, dampingFraction: 0.86)) {
+                                proxy.scrollTo(result.lines[activeIndex].id, anchor: UnitPoint(x: 0.5, y: 0.28))
                             }
                         }
                         .onAppear {
                             if !isTransitioning, result.lines.indices.contains(activeIndex) {
-                                proxy.scrollTo(result.lines[activeIndex].id, anchor: .center)
+                                proxy.scrollTo(result.lines[activeIndex].id, anchor: UnitPoint(x: 0.5, y: 0.28))
                             }
                         }
                     }
@@ -185,49 +189,58 @@ struct LyricsKaraokeView: View {
     ) -> some View {
         let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
 
+        let activeFontSize = isImmersive ? baseActiveSize + 3 : baseActiveSize
+        let inactiveFontSize = isImmersive ? baseInactiveSize + 2 : baseInactiveSize
+
         if trimmed.isEmpty {
-            // Instrumental break indicator (LastWave style)
+            // Instrumental break indicator (three pulsing dots)
             if isActive {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !player.isPlaying || isTransitioning)) { _ in
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !player.isPlaying || isTransitioning || reduceMotion)) { _ in
                     let effectiveTime = player.livePlaybackTime + timingOffset
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
                         ForEach(0..<3, id: \.self) { i in
-                            let pulse = sin(effectiveTime * 3.2 + Double(i) * 0.9) * 0.5 + 0.5
+                            let pulse = reduceMotion ? 0.65 : (sin(effectiveTime * 3.2 + Double(i) * 0.9) * 0.5 + 0.5)
                             Circle()
-                                .fill(Color.white.opacity(0.4 + pulse * 0.55))
-                                .frame(width: 7, height: 7)
-                                .scaleEffect(0.85 + pulse * 0.25)
+                                .fill(Color.white.opacity(0.45 + pulse * 0.55))
+                                .frame(width: 8, height: 8)
+                                .scaleEffect(reduceMotion ? 1.0 : (0.85 + pulse * 0.25))
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
                 EmptyView()
             }
         } else if isActive {
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying || isTransitioning)) { _ in
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying || isTransitioning || reduceMotion)) { _ in
                 let effectiveTime = player.livePlaybackTime + timingOffset
                 activeKaraokeText(line: line, effectiveTime: effectiveTime, nextLineTime: nextLineTime)
-                    .font(.system(size: 27, weight: .bold))
+                    .font(.system(size: activeFontSize, weight: .bold))
                     .lineSpacing(4)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .shadow(color: .white.opacity(0.3), radius: 8, y: 0)
+                    .scaleEffect(reduceMotion ? 1.0 : 1.02, anchor: .leading)
+                    .shadow(color: .black.opacity(0.32), radius: 4, y: 1)
+                    .shadow(color: .white.opacity(0.22), radius: 8, y: 0)
             }
+            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: isActive)
         } else {
             let alpha: Double = isPast
-                ? max(0.24, 0.36 - Double(distance) * 0.05)
-                : max(0.28, 0.52 - Double(distance) * 0.07)
-            let blurAmount: CGFloat = distance <= 5 ? min(1.5, CGFloat(distance) * 0.38) : 0
+                ? max(0.24, 0.38 - Double(distance) * 0.05)
+                : max(0.30, 0.54 - Double(distance) * 0.07)
+            let blurAmount: CGFloat = (!reduceMotion && distance <= 5) ? min(2.0, CGFloat(distance) * 0.42) : 0
 
             Text(line.text)
-                .font(.system(size: 23, weight: .bold))
+                .font(.system(size: inactiveFontSize, weight: .bold))
                 .lineSpacing(3)
                 .foregroundStyle(Color.white.opacity(alpha))
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .scaleEffect(reduceMotion ? 1.0 : 0.96, anchor: .leading)
+                .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
                 .blur(radius: blurAmount)
+                .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: isActive)
         }
     }
 

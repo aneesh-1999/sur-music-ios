@@ -782,20 +782,16 @@ private struct MiniLyricLinePill: View {
     var body: some View {
         if let lyricLine = activeLine {
             Button(action: onTap) {
-                HStack(spacing: 6) {
-                    Image(systemName: "quote.bubble.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.65))
-                    Text(lyricLine)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.94))
-                        .lineLimit(1)
-                        .id(lyricLine)
-                        .transition(.opacity)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(.white.opacity(0.10), in: Capsule())
+                Text(lyricLine)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
+                    .id(lyricLine)
+                    .transition(.opacity)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(.black.opacity(0.22), in: Capsule())
             }
             .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.96))
             .animation(.easeInOut(duration: 0.22), value: lyricLine)
