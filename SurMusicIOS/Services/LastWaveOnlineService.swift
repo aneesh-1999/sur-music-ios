@@ -63,6 +63,8 @@ actor LastWaveOnlineService {
         let deviceMake: String?
         let deviceModel: String?
         let androidSdkVersion: Int?
+        var requiresLogin: Bool = false
+        var supportsAuthenticated: Bool = false
     }
 
     private static let directClients: [PlayerClient] = [
@@ -137,6 +139,20 @@ actor LastWaveOnlineService {
             deviceMake: nil,
             deviceModel: nil,
             androidSdkVersion: nil
+        ),
+        PlayerClient(
+            name: "WEB_REMIX",
+            clientId: "67",
+            version: "1.20260707.12.00",
+            apiKey: fallbackWebKey,
+            userAgent: webUserAgent,
+            osName: nil,
+            osVersion: nil,
+            deviceMake: nil,
+            deviceModel: nil,
+            androidSdkVersion: nil,
+            requiresLogin: true,
+            supportsAuthenticated: true
         )
     ]
 
@@ -145,6 +161,25 @@ actor LastWaveOnlineService {
     private var visitorData: String?
     private var preferredClientIndex: Int = 0
     private var inflightStreamTasks: [String: Task<(url: URL, headers: [String: String]), Error>] = [:]
+    private var clientCooldownUntil: [String: Date] = [:]
+    private var videoClientCooldownUntil: [String: Date] = [:]
+    private var authCookie: String?
+    private var authSapisid: String?
+
+    var isYouTubeSignedIn: Bool {
+        !(authCookie ?? "").isEmpty && !(authSapisid ?? "").isEmpty
+    }
+
+    func updateYouTubeAuth(cookie: String?, sapisid: String?) {
+        let changed = (authCookie != cookie) || (authSapisid != sapisid)
+        authCookie = cookie
+        authSapisid = sapisid
+        if changed {
+            streamCache.removeAll()
+            videoClientCooldownUntil.removeAll()
+            clientCooldownUntil.removeAll()
+        }
+    }
 
     private let apiSession: URLSession = {
         let config = URLSessionConfiguration.default
@@ -1173,7 +1208,7 @@ actor LastWaveOnlineService {
                 videoId: videoId,
                 title: cleanTitle.isEmpty ? videoId : cleanTitle,
                 artist: cleanArtist,
-                signedIn: false,
+                signedIn: isYouTubeSignedIn,
                 attempts: attempts,
                 succeeded: succeeded,
                 resolvedSource: source,
@@ -1248,19 +1283,103 @@ actor LastWaveOnlineService {
         }
     }
 
+    private func recordClientSuccess(clientIndex: Int, videoId: String) {
+        preferredClientIndex = clientIndex
+        let clientName = Self.directClients[clientIndex].name
+        clientCooldownUntil.removeValue(forKey: clientName)
+        videoClientCooldownUntil.removeValue(forKey: "\(videoId)|\(clientName)")
+    }
+
+    private func recordClientFailure(clientName: String, videoId: String, kind: PlaybackFailureKind) {
+        let now = Date()
+        let videoKey = "\(videoId)|\(clientName)"
+        switch kind {
+        case .rateLimit:
+            clientCooldownUntil[clientName] = now.addingTimeInterval(90)
+        case .botCheck:
+            clientCooldownUntil[clientName] = now.addingTimeInterval(60)
+        case .network, .timeout:
+            clientCooldownUntil[clientName] = now.addingTimeInterval(15)
+        case .loginRequired, .ageRestricted, .regionRestricted, .unavailable, .noStream:
+            videoClientCooldownUntil[videoKey] = now.addingTimeInterval(300)
+        case .unknown:
+            videoClientCooldownUntil[videoKey] = now.addingTimeInterval(60)
+        }
+    }
+
+    private func orderedClientIndices(for videoId: String, attempts: inout [StreamAttemptEntry]) -> [Int] {
+        let now = Date()
+        let signedIn = isYouTubeSignedIn
+        var baseOrder: [Int] = []
+        if Self.directClients.indices.contains(preferredClientIndex) {
+            baseOrder.append(preferredClientIndex)
+        }
+        for idx in Self.directClients.indices where idx != preferredClientIndex {
+            baseOrder.append(idx)
+        }
+
+        var eligible: [Int] = []
+        var cooledDown: [(idx: Int, until: Date)] = []
+
+        for idx in baseOrder {
+            let client = Self.directClients[idx]
+            if client.requiresLogin && !signedIn {
+                attempts.append(StreamAttemptEntry(
+                    source: client.name,
+                    outcome: "skipped",
+                    detail: "Skipped (requires YouTube Music sign-in)"
+                ))
+                continue
+            }
+            if let globalUntil = clientCooldownUntil[client.name], globalUntil > now {
+                let secs = Int(ceil(globalUntil.timeIntervalSince(now)))
+                attempts.append(StreamAttemptEntry(
+                    source: client.name,
+                    outcome: "skipped",
+                    detail: "Client in global cooldown (\(secs)s left)"
+                ))
+                cooledDown.append((idx, globalUntil))
+                continue
+            }
+            let videoKey = "\(videoId)|\(client.name)"
+            if let videoUntil = videoClientCooldownUntil[videoKey], videoUntil > now {
+                let secs = Int(ceil(videoUntil.timeIntervalSince(now)))
+                attempts.append(StreamAttemptEntry(
+                    source: client.name,
+                    outcome: "skipped",
+                    detail: "Client in per-video cooldown (\(secs)s left)"
+                ))
+                cooledDown.append((idx, videoUntil))
+                continue
+            }
+            eligible.append(idx)
+        }
+
+        if eligible.isEmpty, let soonest = cooledDown.min(by: { $0.until < $1.until }) {
+            // Safety valve: never stall completely if all clients are cooling down
+            eligible.append(soonest.idx)
+        }
+        return eligible
+    }
+
     private func resolveAcrossClients(
         videoId: String
     ) async -> (hit: (url: URL, headers: [String: String], source: String)?, attempts: [StreamAttemptEntry], lastError: Error?) {
         var attempts: [StreamAttemptEntry] = []
         var lastError: Error?
 
-        // 1. Fast path: try the last known working client first
-        let primaryIdx = preferredClientIndex
+        let ordered = orderedClientIndices(for: videoId, attempts: &attempts)
+        guard let primaryIdx = ordered.first else {
+            return (nil, attempts, OnlineError.noStreamFound)
+        }
+
+        // 1. Fast path: try the last known working (eligible) client first
         let primaryClient = Self.directClients[primaryIdx]
         let t0 = CFAbsoluteTimeGetCurrent()
         do {
             let hit = try await resolveWithClient(videoId: videoId, index: primaryIdx)
             let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+            recordClientSuccess(clientIndex: primaryIdx, videoId: videoId)
             attempts.append(StreamAttemptEntry(source: primaryClient.name, outcome: "ok", detail: "Primary client succeeded", durationMs: ms))
             return ((hit.url, hit.headers, primaryClient.name), attempts, nil)
         } catch {
@@ -1268,6 +1387,7 @@ actor LastWaveOnlineService {
             lastError = error
             let kind = Self.classifyError(error)
             let code = (error as? OnlineError)?.httpStatus
+            recordClientFailure(clientName: primaryClient.name, videoId: videoId, kind: kind)
             attempts.append(StreamAttemptEntry(
                 source: primaryClient.name,
                 outcome: "failed",
@@ -1278,8 +1398,12 @@ actor LastWaveOnlineService {
             ))
         }
 
-        // 2. Race all remaining clients in parallel so fallback takes 1 round-trip instead of 5
-        let remainingIndices = Self.directClients.indices.filter { $0 != primaryIdx }
+        // 2. Race all remaining eligible clients in parallel so fallback takes 1 round-trip
+        let remainingIndices = Array(ordered.dropFirst())
+        guard !remainingIndices.isEmpty else {
+            return (nil, attempts, lastError)
+        }
+
         enum ClientOutcome: Sendable {
             case success(index: Int, clientName: String, url: URL, headers: [String: String], expiresIn: Double, durationMs: Int)
             case failure(clientName: String, kind: PlaybackFailureKind, httpStatus: Int?, detail: String, error: Error, durationMs: Int)
@@ -1314,6 +1438,7 @@ actor LastWaveOnlineService {
                 case .failure(let clientName, let kind, let code, let detail, let err, let ms):
                     if !Task.isCancelled {
                         lastError = err
+                        recordClientFailure(clientName: clientName, videoId: videoId, kind: kind)
                         attempts.append(StreamAttemptEntry(source: clientName, outcome: "failed", failureKind: kind, httpStatus: code, detail: detail, durationMs: ms))
                     }
                 }
@@ -1321,7 +1446,7 @@ actor LastWaveOnlineService {
         }
 
         if let winner {
-            preferredClientIndex = winner.index
+            recordClientSuccess(clientIndex: winner.index, videoId: videoId)
             streamCache[videoId] = CachedStream(
                 url: winner.url,
                 headers: winner.headers,
