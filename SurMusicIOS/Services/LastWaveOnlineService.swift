@@ -14,6 +14,8 @@ actor LastWaveOnlineService {
     private static let songsSearchFilter = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
     private static let artistSearchFilter = "EgWKAQIgAWoKEAkQBRAKEAMQBA=="
     private static let albumSearchFilter = "EgWKAQIYAWoKEAkQBRAKEAMQBA=="
+    private static let videosSearchFilter = "EgWKAQIQAWoKEAkQBRAKEAMQBA=="
+    private static let playlistsSearchFilter = "EgWKAQIoAWoKEAkQBRAKEAMQBA=="
 
     struct OnlineArtist: Identifiable, Codable, Hashable, Sendable {
         let id: String
@@ -23,6 +25,13 @@ actor LastWaveOnlineService {
     }
 
     struct OnlineAlbum: Identifiable, Hashable, Sendable {
+        let id: String
+        let title: String
+        let subtitle: String
+        let artworkURL: URL?
+    }
+
+    struct OnlinePlaylist: Identifiable, Hashable, Sendable {
         let id: String
         let title: String
         let subtitle: String
@@ -451,6 +460,110 @@ actor LastWaveOnlineService {
             return []
         }
         return Array(Self.parseTwoRowAlbums(from: root).prefix(limit))
+    }
+
+    func searchVideos(query: String, limit: Int = 15) async -> [Track] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        await ensureConfig()
+
+        let endpoint = "\(Self.musicApi)/search?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "query": trimmed,
+            "params": Self.videosSearchFilter
+        ]
+
+        guard let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        ) else {
+            return []
+        }
+        return Array(Self.parseSongRenderers(from: root).prefix(limit))
+    }
+
+    func searchPlaylists(query: String, limit: Int = 12) async -> [OnlinePlaylist] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        await ensureConfig()
+
+        let endpoint = "\(Self.musicApi)/search?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "query": trimmed,
+            "params": Self.playlistsSearchFilter
+        ]
+
+        guard let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        ) else {
+            return []
+        }
+        return Array(Self.parsePlaylistRenderers(from: root).prefix(limit))
+    }
+
+    func fetchPlaylistTracks(playlistId: String) async -> [Track] {
+        await ensureConfig()
+        let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
+        let endpoint = "\(Self.musicApi)/browse?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "browseId": browseId
+        ]
+        guard let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        ) else {
+            return []
+        }
+        return Self.parseSongRenderers(from: root)
+    }
+
+    private static func parsePlaylistRenderers(from root: Any) -> [OnlinePlaylist] {
+        var results: [OnlinePlaylist] = []
+        var seenIds = Set<String>()
+        collectPlaylistRenderers(from: root, into: &results, seen: &seenIds)
+        return results
+    }
+
+    private static func collectPlaylistRenderers(from node: Any, into results: inout [OnlinePlaylist], seen: inout Set<String>) {
+        if let dict = node as? [String: Any] {
+            if let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any],
+               let nav = renderer["navigationEndpoint"] as? [String: Any],
+               let browse = nav["browseEndpoint"] as? [String: Any],
+               let browseId = browse["browseId"] as? String,
+               browseId.hasPrefix("VL") || browseId.hasPrefix("PL") || browseId.hasPrefix("RDCLAK") {
+                if !seen.contains(browseId) {
+                    let cols = (renderer["flexColumns"] as? [[String: Any]]) ?? []
+                    let title = cols.first.flatMap { extractColumnRuns($0).first } ?? "Playlist"
+                    let subtitle = cols.dropFirst().first.map { extractColumnRuns($0).joined(separator: " ") } ?? ""
+                    let artURL = extractThumbnailURL(from: renderer["thumbnail"])
+                    seen.insert(browseId)
+                    results.append(OnlinePlaylist(id: browseId, title: title, subtitle: subtitle, artworkURL: artURL))
+                }
+            }
+            for val in dict.values {
+                collectPlaylistRenderers(from: val, into: &results, seen: &seen)
+            }
+        } else if let arr = node as? [Any] {
+            for item in arr {
+                collectPlaylistRenderers(from: item, into: &results, seen: &seen)
+            }
+        }
     }
 
     enum ArtistResolutionResult: Sendable {

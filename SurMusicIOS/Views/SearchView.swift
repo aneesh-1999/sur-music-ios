@@ -5,6 +5,8 @@ enum SearchFilterScope: String, CaseIterable {
     case songs = "Songs"
     case artists = "Artists"
     case albums = "Albums"
+    case videos = "Videos"
+    case playlists = "Playlists"
 }
 
 struct SearchView: View {
@@ -15,6 +17,8 @@ struct SearchView: View {
     @State private var songs: [Track] = []
     @State private var artists: [LastWaveOnlineService.OnlineArtist] = []
     @State private var albums: [LastWaveOnlineService.OnlineAlbum] = []
+    @State private var videos: [Track] = []
+    @State private var playlists: [LastWaveOnlineService.OnlinePlaylist] = []
     @State private var suggestions: [String] = []
     @State private var recommendedTracks: [Track] = []
     @State private var scope: SearchFilterScope = .all
@@ -486,7 +490,68 @@ struct SearchView: View {
                                     }
                                     .padding(.horizontal, 16)
                                 }
-                            } else if artists.isEmpty && albums.isEmpty && songs.isEmpty {
+                            }
+
+                            if (scope == .all || scope == .videos), !videos.isEmpty {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text("Videos")
+                                        .font(.title3.weight(.bold))
+                                        .padding(.horizontal, 16)
+
+                                    VStack(spacing: 4) {
+                                        ForEach(videos) { track in
+                                            TrackRowView(track: track, library: library, player: player) {
+                                                isSearchFocused = false
+                                                player.play(track: track, in: videos)
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, 16)
+                                }
+                            }
+
+                            if (scope == .all || scope == .playlists), !playlists.isEmpty {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text("Playlists")
+                                        .font(.title3.weight(.bold))
+                                        .padding(.horizontal, 16)
+
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 12) {
+                                            ForEach(playlists) { pl in
+                                                Button {
+                                                    Haptics.light()
+                                                    Task {
+                                                        let tracks = await LastWaveOnlineService.shared.fetchPlaylistTracks(playlistId: pl.id)
+                                                        if let first = tracks.first {
+                                                            player.play(track: first, in: tracks)
+                                                        }
+                                                    }
+                                                } label: {
+                                                    VStack(alignment: .leading, spacing: 6) {
+                                                        ArtworkView(artworkURL: pl.artworkURL, cornerRadius: 14, symbolName: "music.note.list")
+                                                            .frame(width: 132, height: 132)
+                                                            .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+                                                        Text(pl.title)
+                                                            .font(.caption.weight(.semibold))
+                                                            .foregroundStyle(.primary)
+                                                            .lineLimit(1)
+                                                        Text(pl.subtitle)
+                                                            .font(.caption2)
+                                                            .foregroundStyle(.secondary)
+                                                            .lineLimit(1)
+                                                    }
+                                                    .frame(width: 132)
+                                                }
+                                                .buttonStyle(SurPressScaleButtonStyle())
+                                            }
+                                        }
+                                        .padding(.horizontal, 16)
+                                    }
+                                }
+                            }
+
+                            if artists.isEmpty && albums.isEmpty && songs.isEmpty && videos.isEmpty && playlists.isEmpty {
                                 ContentUnavailableView.search(text: query)
                                     .padding(.top, 40)
                             }
@@ -541,6 +606,8 @@ struct SearchView: View {
         library.recordSearch(trimmed)
         async let allTask = LastWaveOnlineService.shared.searchAll(query: trimmed)
         async let albumsTask = LastWaveOnlineService.shared.searchAlbums(query: trimmed, limit: 10)
+        async let videosTask = LastWaveOnlineService.shared.searchVideos(query: trimmed, limit: 12)
+        async let playlistsTask = LastWaveOnlineService.shared.searchPlaylists(query: trimmed, limit: 10)
 
         do {
             let results = try await allTask
@@ -551,6 +618,8 @@ struct SearchView: View {
             artists = []
         }
         albums = await albumsTask
+        videos = await videosTask
+        playlists = await playlistsTask
         isSearching = false
     }
 }
