@@ -725,27 +725,13 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
 
         streamResolveTask = Task { [weak self] in
             do {
-                let resolved: (url: URL, headers: [String: String])
-                do {
-                    resolved = try await LastWaveOnlineService.shared.resolveStream(
-                        videoId: videoId,
-                        title: track.title,
-                        artist: track.artist,
-                        album: track.album,
-                        duration: track.duration
-                    )
-                } catch {
-                    // Brief automatic retry if initial network/visitorData handshake hiccupped
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                    guard !Task.isCancelled else { return }
-                    resolved = try await LastWaveOnlineService.shared.resolveStream(
-                        videoId: videoId,
-                        title: track.title,
-                        artist: track.artist,
-                        album: track.album,
-                        duration: track.duration
-                    )
-                }
+                let resolved = try await LastWaveOnlineService.shared.resolveStream(
+                    videoId: videoId,
+                    title: track.title,
+                    artist: track.artist,
+                    album: track.album,
+                    duration: track.duration
+                )
                 guard !Task.isCancelled, let self, self.currentTrack?.id == track.id else { return }
 
                 let asset = AVURLAsset(

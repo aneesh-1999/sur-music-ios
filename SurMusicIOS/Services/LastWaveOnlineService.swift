@@ -1247,16 +1247,12 @@ actor LastWaveOnlineService {
         headers: [String: String]
     ) async -> (ok: Bool, statusCode: Int?, detail: String, durationMs: Int) {
         let t0 = CFAbsoluteTimeGetCurrent()
-        let isHLS = url.pathExtension.lowercased() == "m3u8" || url.absoluteString.contains(".m3u8")
         var req = URLRequest(url: url)
-        req.httpMethod = isHLS ? "HEAD" : "GET"
-        req.timeoutInterval = 3.5
+        req.httpMethod = "HEAD"
+        req.timeoutInterval = 1.2
         req.cachePolicy = .reloadIgnoringLocalCacheData
         for (k, v) in headers {
             req.setValue(v, forHTTPHeaderField: k)
-        }
-        if !isHLS {
-            req.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
         }
 
         do {
@@ -1269,6 +1265,9 @@ actor LastWaveOnlineService {
                         return (false, http.statusCode, "Probe returned HTML instead of media", ms)
                     }
                     return (true, http.statusCode, "Probe HTTP \(http.statusCode)", ms)
+                }
+                if http.statusCode == 405 {
+                    return (true, http.statusCode, "Probe HEAD 405 (allowed)", ms)
                 }
                 return (false, http.statusCode, "Probe rejected with HTTP \(http.statusCode)", ms)
             }
@@ -1438,44 +1437,50 @@ actor LastWaveOnlineService {
         duration: TimeInterval,
         attempts: inout [StreamAttemptEntry]
     ) async -> (url: URL, headers: [String: String], source: String)? {
-        // 1. Replacement video lookup via YouTube Music navigation/resolve_url
-        let tResolve = CFAbsoluteTimeGetCurrent()
-        if let replacementId = await lookupReplacementVideoId(for: videoId) {
-            let pass = await resolveAcrossClients(videoId: replacementId)
-            attempts.append(contentsOf: pass.attempts)
-            let ms = Int((CFAbsoluteTimeGetCurrent() - tResolve) * 1000)
-            if let hit = pass.hit {
-                attempts.append(StreamAttemptEntry(source: "ResolveURL", outcome: "ok", detail: "Replacement \(replacementId) via \(hit.source)", durationMs: ms))
-                return (hit.url, hit.headers, "ResolveURL(\(hit.source))")
-            } else {
-                attempts.append(StreamAttemptEntry(source: "ResolveURL", outcome: "failed", failureKind: .noStream, detail: "Replacement \(replacementId) unplayable", durationMs: ms))
-            }
+        let hadBotOrRateFailure = attempts.contains {
+            $0.failureKind == .botCheck || $0.failureKind == .rateLimit
         }
 
-        // 2. Alternate matches from YouTube Music search
-        if !title.isEmpty {
-            let tSearch = CFAbsoluteTimeGetCurrent()
-            let query = artist.isEmpty ? title : "\(title) \(artist)"
-            if let matches = try? await searchSongs(query: query, limit: 6) {
-                let candidates = matches.filter { candidate in
-                    guard let cid = candidate.videoId, cid != videoId else { return false }
-                    if duration > 15 && candidate.duration > 15 {
-                        return abs(candidate.duration - duration) <= 20
-                    }
-                    return true
+        if !hadBotOrRateFailure {
+            // 1. Replacement video lookup via YouTube Music navigation/resolve_url
+            let tResolve = CFAbsoluteTimeGetCurrent()
+            if let replacementId = await lookupReplacementVideoId(for: videoId) {
+                let pass = await resolveAcrossClients(videoId: replacementId)
+                attempts.append(contentsOf: pass.attempts)
+                let ms = Int((CFAbsoluteTimeGetCurrent() - tResolve) * 1000)
+                if let hit = pass.hit {
+                    attempts.append(StreamAttemptEntry(source: "ResolveURL", outcome: "ok", detail: "Replacement \(replacementId) via \(hit.source)", durationMs: ms))
+                    return (hit.url, hit.headers, "ResolveURL(\(hit.source))")
+                } else {
+                    attempts.append(StreamAttemptEntry(source: "ResolveURL", outcome: "failed", failureKind: .noStream, detail: "Replacement \(replacementId) unplayable", durationMs: ms))
                 }
-                for alt in candidates.prefix(2) {
-                    guard let altId = alt.videoId else { continue }
-                    let pass = await resolveAcrossClients(videoId: altId)
-                    attempts.append(contentsOf: pass.attempts)
-                    if let hit = pass.hit {
-                        let ms = Int((CFAbsoluteTimeGetCurrent() - tSearch) * 1000)
-                        attempts.append(StreamAttemptEntry(source: "AltSearch", outcome: "ok", detail: "Alternate \(altId) (\(alt.title))", durationMs: ms))
-                        return (hit.url, hit.headers, "AltSearch(\(hit.source))")
+            }
+
+            // 2. Alternate matches from YouTube Music search
+            if !title.isEmpty {
+                let tSearch = CFAbsoluteTimeGetCurrent()
+                let query = artist.isEmpty ? title : "\(title) \(artist)"
+                if let matches = try? await searchSongs(query: query, limit: 6) {
+                    let candidates = matches.filter { candidate in
+                        guard let cid = candidate.videoId, cid != videoId else { return false }
+                        if duration > 15 && candidate.duration > 15 {
+                            return abs(candidate.duration - duration) <= 20
+                        }
+                        return true
                     }
+                    for alt in candidates.prefix(2) {
+                        guard let altId = alt.videoId else { continue }
+                        let pass = await resolveAcrossClients(videoId: altId)
+                        attempts.append(contentsOf: pass.attempts)
+                        if let hit = pass.hit {
+                            let ms = Int((CFAbsoluteTimeGetCurrent() - tSearch) * 1000)
+                            attempts.append(StreamAttemptEntry(source: "AltSearch", outcome: "ok", detail: "Alternate \(altId) (\(alt.title))", durationMs: ms))
+                            return (hit.url, hit.headers, "AltSearch(\(hit.source))")
+                        }
+                    }
+                    let ms = Int((CFAbsoluteTimeGetCurrent() - tSearch) * 1000)
+                    attempts.append(StreamAttemptEntry(source: "AltSearch", outcome: "failed", failureKind: .noStream, detail: "No playable alternate match", durationMs: ms))
                 }
-                let ms = Int((CFAbsoluteTimeGetCurrent() - tSearch) * 1000)
-                attempts.append(StreamAttemptEntry(source: "AltSearch", outcome: "failed", failureKind: .noStream, detail: "No playable alternate match", durationMs: ms))
             }
         }
 
