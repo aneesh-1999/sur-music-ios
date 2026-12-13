@@ -1298,7 +1298,9 @@ actor LastWaveOnlineService {
     func resolveStream(
         videoId: String,
         title: String? = nil,
-        artist: String? = nil
+        artist: String? = nil,
+        album: String? = nil,
+        duration: TimeInterval = 0
     ) async throws -> (url: URL, headers: [String: String]) {
         let resolveStart = CFAbsoluteTimeGetCurrent()
         let startedAt = Date()
@@ -1383,10 +1385,118 @@ actor LastWaveOnlineService {
             publishReport(succeeded: true, source: source, attempts: lastAttemptLog[videoId] ?? [])
             return hit
         } catch {
+            var attempts = lastAttemptLog[videoId] ?? []
+            if let fallback = await resolveFallbackChain(
+                videoId: videoId,
+                title: cleanTitle,
+                artist: cleanArtist,
+                album: album ?? "",
+                duration: duration,
+                attempts: &attempts
+            ) {
+                publishReport(succeeded: true, source: fallback.source, attempts: attempts)
+                return (fallback.url, fallback.headers)
+            }
             let kind = Self.classifyError(error)
-            publishReport(succeeded: false, source: nil, attempts: lastAttemptLog[videoId] ?? [], failureKind: kind, summary: error.localizedDescription)
+            publishReport(succeeded: false, source: nil, attempts: attempts, failureKind: kind, summary: error.localizedDescription)
             throw error
         }
+    }
+
+    private func lookupReplacementVideoId(for videoId: String) async -> String? {
+        await ensureConfig()
+        let endpoint = "\(Self.musicApi)/navigation/resolve_url?key=\(webApiKey)&prettyPrint=false"
+        let body: [String: Any] = [
+            "context": webContext(),
+            "url": "https://music.youtube.com/watch?v=\(videoId)"
+        ]
+        guard let root = try? await postJSON(
+            endpoint: endpoint,
+            body: body,
+            clientName: "WEB_REMIX",
+            clientId: "67",
+            clientVersion: webClientVersion,
+            userAgent: Self.webUserAgent
+        ) else { return nil }
+
+        if let endpointObj = root["endpoint"] as? [String: Any],
+           let watch = endpointObj["watchEndpoint"] as? [String: Any],
+           let resolvedId = watch["videoId"] as? String,
+           !resolvedId.isEmpty,
+           resolvedId != videoId {
+            return resolvedId
+        }
+        return nil
+    }
+
+    private func resolveFallbackChain(
+        videoId: String,
+        title: String,
+        artist: String,
+        album: String,
+        duration: TimeInterval,
+        attempts: inout [StreamAttemptEntry]
+    ) async -> (url: URL, headers: [String: String], source: String)? {
+        // 1. Replacement video lookup via YouTube Music navigation/resolve_url
+        let tResolve = CFAbsoluteTimeGetCurrent()
+        if let replacementId = await lookupReplacementVideoId(for: videoId) {
+            let pass = await resolveAcrossClients(videoId: replacementId)
+            attempts.append(contentsOf: pass.attempts)
+            let ms = Int((CFAbsoluteTimeGetCurrent() - tResolve) * 1000)
+            if let hit = pass.hit {
+                attempts.append(StreamAttemptEntry(source: "ResolveURL", outcome: "ok", detail: "Replacement \(replacementId) via \(hit.source)", durationMs: ms))
+                return (hit.url, hit.headers, "ResolveURL(\(hit.source))")
+            } else {
+                attempts.append(StreamAttemptEntry(source: "ResolveURL", outcome: "failed", failureKind: .noStream, detail: "Replacement \(replacementId) unplayable", durationMs: ms))
+            }
+        }
+
+        // 2. Alternate matches from YouTube Music search
+        if !title.isEmpty {
+            let tSearch = CFAbsoluteTimeGetCurrent()
+            let query = artist.isEmpty ? title : "\(title) \(artist)"
+            if let matches = try? await searchSongs(query: query, limit: 6) {
+                let candidates = matches.filter { candidate in
+                    guard let cid = candidate.onlineVideoId, cid != videoId else { return false }
+                    if duration > 15 && candidate.duration > 15 {
+                        return abs(candidate.duration - duration) <= 20
+                    }
+                    return true
+                }
+                for alt in candidates.prefix(2) {
+                    guard let altId = alt.onlineVideoId else { continue }
+                    let pass = await resolveAcrossClients(videoId: altId)
+                    attempts.append(contentsOf: pass.attempts)
+                    if let hit = pass.hit {
+                        let ms = Int((CFAbsoluteTimeGetCurrent() - tSearch) * 1000)
+                        attempts.append(StreamAttemptEntry(source: "AltSearch", outcome: "ok", detail: "Alternate \(altId) (\(alt.title))", durationMs: ms))
+                        return (hit.url, hit.headers, "AltSearch(\(hit.source))")
+                    }
+                }
+                let ms = Int((CFAbsoluteTimeGetCurrent() - tSearch) * 1000)
+                attempts.append(StreamAttemptEntry(source: "AltSearch", outcome: "failed", failureKind: .noStream, detail: "No playable alternate match", durationMs: ms))
+            }
+        }
+
+        // 3. JioSaavn fallback
+        if !title.isEmpty && !artist.isEmpty {
+            let tSaavn = CFAbsoluteTimeGetCurrent()
+            if let saavnHit = await JioSaavnService.shared.resolveStream(
+                title: title,
+                artist: artist,
+                album: album,
+                expectedDuration: duration
+            ) {
+                let ms = Int((CFAbsoluteTimeGetCurrent() - tSaavn) * 1000)
+                attempts.append(StreamAttemptEntry(source: "JioSaavn(fallback)", outcome: "ok", detail: "Fallback match succeeded", durationMs: ms))
+                return (saavnHit.url, saavnHit.headers, "JioSaavn(fallback)")
+            } else {
+                let ms = Int((CFAbsoluteTimeGetCurrent() - tSaavn) * 1000)
+                attempts.append(StreamAttemptEntry(source: "JioSaavn(fallback)", outcome: "failed", failureKind: .noStream, detail: "No JioSaavn match", durationMs: ms))
+            }
+        }
+
+        return nil
     }
 
     private func recordClientSuccess(clientIndex: Int, videoId: String) {

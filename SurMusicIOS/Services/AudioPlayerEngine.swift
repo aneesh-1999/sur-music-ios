@@ -730,7 +730,9 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                     resolved = try await LastWaveOnlineService.shared.resolveStream(
                         videoId: videoId,
                         title: track.title,
-                        artist: track.artist
+                        artist: track.artist,
+                        album: track.album,
+                        duration: track.duration
                     )
                 } catch {
                     // Brief automatic retry if initial network/visitorData handshake hiccupped
@@ -739,7 +741,9 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                     resolved = try await LastWaveOnlineService.shared.resolveStream(
                         videoId: videoId,
                         title: track.title,
-                        artist: track.artist
+                        artist: track.artist,
+                        album: track.album,
+                        duration: track.duration
                     )
                 }
                 guard !Task.isCancelled, let self, self.currentTrack?.id == track.id else { return }
@@ -765,6 +769,7 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                 }
                 player.playImmediately(atRate: self.playbackRate)
 
+                self.consecutiveStreamFailures = 0
                 PlaybackDiagnosticsStore.shared.clearBanner()
                 self.isPlaying = true
                 self.updateNowPlayingInfo()
@@ -794,12 +799,30 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                     detail: error.localizedDescription
                 )
                 self.onPlaybackError?("Could not stream \"\(track.title)\": \(error.localizedDescription)")
+
+                // Auto-skip to the next queue item if available (capped at 3 consecutive failures)
+                self.consecutiveStreamFailures += 1
+                let hasNextInQueue = self.currentIndex + 1 < self.queue.count
+                if hasNextInQueue && self.consecutiveStreamFailures < 3 {
+                    let failedTrackId = track.id
+                    Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 1_800_000_000)
+                        guard let self,
+                              self.currentTrack?.id == failedTrackId,
+                              !self.isPlaying,
+                              !self.isLoadingStream else { return }
+                        self.playNext()
+                    }
+                }
             }
         }
     }
 
+    private var consecutiveStreamFailures: Int = 0
+
     func retryCurrentTrack() {
         guard let track = currentTrack else { return }
+        consecutiveStreamFailures = 0
         PlaybackDiagnosticsStore.shared.clearBanner()
         startPlayback(of: track)
     }
