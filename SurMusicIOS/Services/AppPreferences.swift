@@ -104,6 +104,7 @@ final class AppPreferences {
         static let crossfadeSeconds = "surmusic.crossfadeSeconds"
         static let automixEnabled = "surmusic.automixEnabled"
         static let normalizeVolume = "surmusic.normalizeVolume"
+        static let skipSilenceEnabled = "surmusic.skipSilenceEnabled"
         static let lyricsOffsetsMs = "surmusic.lyricsOffsetsMs"
         static let hasCompletedOnboarding = "surmusic.hasCompletedOnboarding"
         static let userDisplayName = "surmusic.userDisplayName"
@@ -164,6 +165,12 @@ final class AppPreferences {
     var normalizeVolume: Bool {
         didSet {
             UserDefaults.standard.set(normalizeVolume, forKey: Keys.normalizeVolume)
+        }
+    }
+
+    var skipSilenceEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(skipSilenceEnabled, forKey: Keys.skipSilenceEnabled)
         }
     }
 
@@ -307,6 +314,7 @@ final class AppPreferences {
         } else {
             self.normalizeVolume = true
         }
+        self.skipSilenceEnabled = UserDefaults.standard.bool(forKey: Keys.skipSilenceEnabled)
 
         if let savedOffsets = UserDefaults.standard.dictionary(forKey: Keys.lyricsOffsetsMs) as? [String: Double] {
             self.lyricsOffsetsMs = savedOffsets

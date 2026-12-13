@@ -22,6 +22,7 @@
 		5FF2A58D61A6AFBC55C807E3 /* MusicLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7447FDD69BC73FB8CBEDA420 /* MusicLibraryStore.swift */; };
 		61E94E373477F6055172E7A3 /* StatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33E0BBD2512A4D52ADE7E55F /* StatsView.swift */; };
 		624DAC46417CC7774FED8A2F /* LyricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BEF4FA0DCF4C103CAAE6A89 /* LyricsService.swift */; };
+		6262C1BDA536477D2834720D /* LocalTimePitchPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FDEFC1CF848418AE50C352F /* LocalTimePitchPlayer.swift */; };
 		64925138043F248D38D61399 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 449C5B2614AF850B325E6B99 /* SearchView.swift */; };
 		7A9FC6BDA50530F9336CE93E /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDA46AB8D1A2B0BE752311C0 /* KeychainStore.swift */; };
 		7AA4D4846012044DD3D9B480 /* WavySeekBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A9D8CB926EBEFE99D0E6BC5 /* WavySeekBar.swift */; };
@@ -66,6 +67,7 @@
 		4CE481063A096118A2D13E03 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		577C62797329617616BF3215 /* LyricsKaraokeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsKaraokeView.swift; sourceTree = "<group>"; };
 		5A35A3798896201E46D8681E /* SurMusicLoaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurMusicLoaderView.swift; sourceTree = "<group>"; };
+		5FDEFC1CF848418AE50C352F /* LocalTimePitchPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalTimePitchPlayer.swift; sourceTree = "<group>"; };
 		6529DD000194445FBAB85B56 /* YouTubeAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeAuthService.swift; sourceTree = "<group>"; };
 		65D43FF15B136E3ADED8291D /* LastWaveOnlineService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LastWaveOnlineService.swift; sourceTree = "<group>"; };
 		667310324B51FF28FF33F12D /* MusicModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicModels.swift; sourceTree = "<group>"; };
@@ -173,6 +175,7 @@
 				84631558B5D61303C7EF8D25 /* JioSaavnService.swift */,
 				BDA46AB8D1A2B0BE752311C0 /* KeychainStore.swift */,
 				65D43FF15B136E3ADED8291D /* LastWaveOnlineService.swift */,
+				5FDEFC1CF848418AE50C352F /* LocalTimePitchPlayer.swift */,
 				1BEF4FA0DCF4C103CAAE6A89 /* LyricsService.swift */,
 				7447FDD69BC73FB8CBEDA420 /* MusicLibraryStore.swift */,
 				373ADE2F2CECB649E6A1DA7F /* PlaybackDiagnostics.swift */,
@@ -268,6 +271,7 @@
 				7A9FC6BDA50530F9336CE93E /* KeychainStore.swift in Sources */,
 				C726368EC27A662F140C7CBB /* LastWaveOnlineService.swift in Sources */,
 				E152E3DA4C104F96B5A478A2 /* LibraryView.swift in Sources */,
+				6262C1BDA536477D2834720D /* LocalTimePitchPlayer.swift in Sources */,
 				3E7613AAABD9E975D23DE550 /* LyricShareCardView.swift in Sources */,
 				B765F2B0CABA11255C7F24CC /* LyricsKaraokeView.swift in Sources */,
 				624DAC46417CC7774FED8A2F /* LyricsService.swift in Sources */,

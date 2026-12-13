@@ -359,6 +359,7 @@ final class SharedEQDSPState: @unchecked Sendable {
     private var _enabled: Bool = false
     private var _gains: [Float] = Array(repeating: 0, count: 15)
     private var _version: UInt64 = 0
+    private var _lastPeakAmplitude: Float = 0.0
 
     func update(enabled: Bool, gains: [Float]) {
         lock.lock()
@@ -366,6 +367,19 @@ final class SharedEQDSPState: @unchecked Sendable {
         _gains = gains
         _version &+= 1
         lock.unlock()
+    }
+
+    func updatePeakAmplitude(_ peak: Float) {
+        lock.lock()
+        _lastPeakAmplitude = peak
+        lock.unlock()
+    }
+
+    var lastPeakAmplitude: Float {
+        lock.lock()
+        let v = _lastPeakAmplitude
+        lock.unlock()
+        return v
     }
 
     func snapshot() -> (enabled: Bool, gains: [Float], version: UInt64) {
@@ -417,20 +431,24 @@ private final class TapContext {
             recomputeCoefficients(gains: snap.gains)
         }
 
-        guard isEnabled else { return }
-
         let abl = UnsafeMutableAudioBufferListPointer(bufferList)
+        var peak: Float = 0
         for (channelIdx, audioBuffer) in abl.enumerated() {
             guard let rawData = audioBuffer.mData else { continue }
             let floatPtr = rawData.assumingMemoryBound(to: Float.self)
             let channels = Int(audioBuffer.mNumberChannels)
 
             if channels == 1 {
-                let isRight = channelIdx == 1
-                if isRight {
-                    filterMono(samples: floatPtr, count: frameCount, z1: &z1R, z2: &z2R)
-                } else {
-                    filterMono(samples: floatPtr, count: frameCount, z1: &z1L, z2: &z2L)
+                if isEnabled {
+                    let isRight = channelIdx == 1
+                    if isRight {
+                        filterMono(samples: floatPtr, count: frameCount, z1: &z1R, z2: &z2R)
+                    } else {
+                        filterMono(samples: floatPtr, count: frameCount, z1: &z1L, z2: &z2L)
+                    }
+                }
+                for frame in 0..<frameCount {
+                    peak = max(peak, abs(floatPtr[frame]))
                 }
             } else if channels >= 2 {
                 // Interleaved stereo
@@ -438,23 +456,27 @@ private final class TapContext {
                     var xL = Double(floatPtr[frame * channels])
                     var xR = Double(floatPtr[frame * channels + 1])
 
-                    for band in 0..<15 {
-                        let yL = b0[band] * xL + z1L[band]
-                        z1L[band] = b1[band] * xL - a1[band] * yL + z2L[band]
-                        z2L[band] = b2[band] * xL - a2[band] * yL
-                        xL = yL
+                    if isEnabled {
+                        for band in 0..<15 {
+                            let yL = b0[band] * xL + z1L[band]
+                            z1L[band] = b1[band] * xL - a1[band] * yL + z2L[band]
+                            z2L[band] = b2[band] * xL - a2[band] * yL
+                            xL = yL
 
-                        let yR = b0[band] * xR + z1R[band]
-                        z1R[band] = b1[band] * xR - a1[band] * yR + z2R[band]
-                        z2R[band] = b2[band] * xR - a2[band] * yR
-                        xR = yR
+                            let yR = b0[band] * xR + z1R[band]
+                            z1R[band] = b1[band] * xR - a1[band] * yR + z2R[band]
+                            z2R[band] = b2[band] * xR - a2[band] * yR
+                            xR = yR
+                        }
+
+                        floatPtr[frame * channels] = Float(min(max(xL, -0.99), 0.99))
+                        floatPtr[frame * channels + 1] = Float(min(max(xR, -0.99), 0.99))
                     }
-
-                    floatPtr[frame * channels] = Float(min(max(xL, -0.99), 0.99))
-                    floatPtr[frame * channels + 1] = Float(min(max(xR, -0.99), 0.99))
+                    peak = max(peak, max(abs(Float(xL)), abs(Float(xR))))
                 }
             }
         }
+        dsp.updatePeakAmplitude(peak)
     }
 
     private func filterMono(

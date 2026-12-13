@@ -152,10 +152,28 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
             if playbackRate != clamped { playbackRate = clamped }
             audioPlayer?.enableRate = true
             audioPlayer?.rate = playbackRate
+            localTimePitchPlayer?.rate = playbackRate
             if isPlaying, let avPlayer {
                 avPlayer.rate = playbackRate
             }
             updateNowPlayingInfo()
+        }
+    }
+
+    /// Independent pitch shift in semitones (-12...+12) applied via AVAudioUnitTimePitch for local/downloaded tracks.
+    var pitchSemitones: Float = 0.0 {
+        didSet {
+            let clamped = min(max(pitchSemitones, -12), 12)
+            if pitchSemitones != clamped { pitchSemitones = clamped }
+            localTimePitchPlayer?.pitchSemitones = clamped
+            if abs(clamped) > 0.05, localTimePitchPlayer == nil, let track = currentTrack,
+               let fileURL = audioPlayer?.url {
+                let pos = audioPlayer?.currentTime ?? currentTime
+                let wasPlaying = isPlaying
+                audioPlayer?.stop()
+                audioPlayer = nil
+                startLocalPlayback(of: track, fileURL: fileURL, initialSeekTime: pos, autoPlay: wasPlaying)
+            }
         }
     }
 
@@ -171,6 +189,7 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
 
     // Local playback
     private var audioPlayer: AVAudioPlayer?
+    private var localTimePitchPlayer: LocalTimePitchPlayer?
     private var progressTimer: Timer?
     private var sleepTimer: Timer?
 
@@ -361,6 +380,21 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
             return
         }
 
+        if let lp = localTimePitchPlayer {
+            if lp.isPlaying {
+                lp.pause()
+                isPlaying = false
+                stopTimer()
+                AppPreferences.shared.savePlaybackPosition(track: currentTrack, time: livePlaybackTime)
+            } else {
+                try? lp.play()
+                isPlaying = true
+                startTimer()
+            }
+            updateNowPlayingInfo()
+            return
+        }
+
         guard let player = audioPlayer else {
             if let track = currentTrack {
                 startPlayback(of: track)
@@ -484,6 +518,7 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         currentTime = clamped
         lastPlaybackClockDate = Date()
         audioPlayer?.currentTime = clamped
+        localTimePitchPlayer?.seek(to: clamped)
         updateNowPlayingInfo()
 
         if let avPlayer {
@@ -633,7 +668,37 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func startLocalPlayback(of track: Track, fileURL: URL) {
+    private func startLocalPlayback(of track: Track, fileURL: URL, initialSeekTime: TimeInterval? = nil, autoPlay: Bool = true) {
+        if abs(pitchSemitones) > 0.05 {
+            do {
+                let enginePlayer = try LocalTimePitchPlayer(
+                    fileURL: fileURL,
+                    rate: playbackRate,
+                    pitchSemitones: pitchSemitones,
+                    volume: targetPlayerVolume * incomingFadeMultiplier
+                )
+                enginePlayer.onFinished = { [weak self] in
+                    self?.handleTrackFinished()
+                }
+                let resumeAt = initialSeekTime ?? consumePendingResumeTime(for: track)
+                let seekTo = (resumeAt > 1.0 && resumeAt < enginePlayer.duration - 1.5) ? resumeAt : 0
+                if autoPlay {
+                    try enginePlayer.play(from: seekTo)
+                }
+                currentTime = seekTo
+                localTimePitchPlayer = enginePlayer
+                duration = enginePlayer.duration > 0 ? enginePlayer.duration : track.duration
+                isPlaying = autoPlay
+                isLoadingStream = false
+                startTimer()
+                updateNowPlayingInfo()
+                onTrackPlayed?(track)
+                return
+            } catch {
+                // Fall back to standard AVAudioPlayer if AVAudioFile fails
+            }
+        }
+
         do {
             let player = try AVAudioPlayer(contentsOf: fileURL)
             player.delegate = self
@@ -641,16 +706,18 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
             player.rate = playbackRate
             player.volume = targetPlayerVolume * incomingFadeMultiplier
             player.prepareToPlay()
-            let resumeAt = consumePendingResumeTime(for: track)
+            let resumeAt = initialSeekTime ?? consumePendingResumeTime(for: track)
             if resumeAt > 1.0 && resumeAt < player.duration - 1.5 {
                 player.currentTime = resumeAt
                 currentTime = resumeAt
             }
-            player.play()
+            if autoPlay {
+                player.play()
+            }
 
             audioPlayer = player
             duration = player.duration > 0 ? player.duration : track.duration
-            isPlaying = true
+            isPlaying = autoPlay
             isLoadingStream = false
             startTimer()
             updateNowPlayingInfo()
@@ -757,6 +824,7 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                     options: ["AVURLAssetHTTPHeaderFieldsKey": resolved.headers]
                 )
                 let item = AVPlayerItem(asset: asset)
+                item.audioTimePitchAlgorithm = .spectral
                 item.preferredForwardBufferDuration = 2.5
                 item.audioMix = await EqualizerEngine.shared.makeAudioMix(for: asset)
                 let player = AVPlayer(playerItem: item)
@@ -854,6 +922,7 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                     self.lastPlaybackClockDate = Date()
                     self.currentTime = secs
                     self.persistPositionIfNeeded(secs)
+                    self.checkSkipSilence(currentTime: secs)
                     self.checkCrossfadeTrigger(currentTime: secs)
                 }
             }
@@ -907,6 +976,8 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         stopTimer()
         audioPlayer?.stop()
         audioPlayer = nil
+        localTimePitchPlayer?.stop()
+        localTimePitchPlayer = nil
 
         if let obs = avTimeObserver, let oldPlayer = avPlayer {
             oldPlayer.removeTimeObserver(obs)
@@ -940,6 +1011,50 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
             oldOut.replaceCurrentItem(with: nil)
         }
         incomingFadeMultiplier = 1.0
+    }
+
+    private var consecutiveSilenceTicks: Int = 0
+    private var lastSkipSilenceJumpDate: Date = .distantPast
+
+    private func checkSkipSilence(currentTime secs: TimeInterval) {
+        guard AppPreferences.shared.skipSilenceEnabled,
+              isPlaying,
+              avPlayer != nil,
+              duration > 15
+        else {
+            consecutiveSilenceTicks = 0
+            return
+        }
+
+        let peak = EqualizerEngine.shared.sharedDSP.lastPeakAmplitude
+        let isSilent = peak < 0.004
+
+        guard isSilent else {
+            consecutiveSilenceTicks = 0
+            return
+        }
+
+        consecutiveSilenceTicks += 1
+
+        if secs < 8.0,
+           consecutiveSilenceTicks >= 2,
+           Date().timeIntervalSince(lastSkipSilenceJumpDate) > 0.6 {
+            lastSkipSilenceJumpDate = Date()
+            consecutiveSilenceTicks = 0
+            seek(to: min(secs + 0.75, duration - 1.0))
+            return
+        }
+
+        if secs > 20.0,
+           secs >= duration - 14.0,
+           consecutiveSilenceTicks >= 5,
+           !isCrossfadeTriggeredForCurrentTrack {
+            consecutiveSilenceTicks = 0
+            if !upNext.isEmpty {
+                isCrossfadeTriggeredForCurrentTrack = true
+                handleTrackFinished()
+            }
+        }
     }
 
     private func checkCrossfadeTrigger(currentTime secs: TimeInterval) {
@@ -1071,7 +1186,16 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         stopTimer()
         progressTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, let player = self.audioPlayer, !self.isScrubbing else { return }
+                guard let self, !self.isScrubbing else { return }
+                if let lp = self.localTimePitchPlayer {
+                    let secs = lp.currentTime
+                    self.lastPlaybackClockDate = Date()
+                    self.currentTime = secs
+                    self.persistPositionIfNeeded(secs)
+                    self.checkCrossfadeTrigger(currentTime: secs)
+                    return
+                }
+                guard let player = self.audioPlayer else { return }
                 let secs = player.currentTime
                 self.lastPlaybackClockDate = Date()
                 self.currentTime = secs

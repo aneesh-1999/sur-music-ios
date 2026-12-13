@@ -331,6 +331,49 @@ struct SettingsView: View {
 
                             Divider().padding(.leading, 56)
 
+                            Toggle(isOn: $preferences.skipSilenceEnabled) {
+                                HStack(spacing: 12) {
+                                    settingsIconBadge("forward.end.alt.fill", tint: .orange)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Skip Silence")
+                                            .font(.subheadline.weight(.medium))
+                                        Text("Skip silent track intros and trailing silence")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .tint(Color.surAccent)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+
+                            Divider().padding(.leading, 56)
+
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 12) {
+                                    settingsIconBadge("tuningfork", tint: .mint)
+                                    Text("Tempo & Pitch")
+                                        .font(.subheadline.weight(.medium))
+                                    Spacer()
+                                    Text("\(String(format: "%.2g×", player.playbackRate)) · \(player.pitchSemitones == 0 ? "0 st" : String(format: "%+.0f st", player.pitchSemitones))")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Picker("Tempo", selection: $player.playbackRate) {
+                                    Text("0.75×").tag(Float(0.75))
+                                    Text("1×").tag(Float(1.0))
+                                    Text("1.25×").tag(Float(1.25))
+                                    Text("1.5×").tag(Float(1.5))
+                                }
+                                .pickerStyle(.segmented)
+                                Slider(value: $player.pitchSemitones, in: -6...6, step: 1)
+                                    .tint(Color.surAccent)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+
+                            Divider().padding(.leading, 56)
+
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 12) {
                                     settingsIconBadge("person.badge.key.fill", tint: ytAuth.isSignedIn ? .green : .red)
