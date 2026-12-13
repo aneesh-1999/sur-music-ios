@@ -293,6 +293,24 @@ struct SettingsView: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
 
+                            Divider().opacity(0.4)
+
+                            Toggle(isOn: $preferences.automixEnabled) {
+                                HStack(spacing: 12) {
+                                    settingsIconBadge("infinity", tint: .pink)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Smart Automix")
+                                            .font(.subheadline.weight(.medium))
+                                        Text("S-curve dual-player DJ transitions")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .tint(Color.surAccent)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+
                             Divider().padding(.leading, 56)
 
                             VStack(alignment: .leading, spacing: 8) {

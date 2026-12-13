@@ -102,6 +102,7 @@ final class AppPreferences {
         static let preferredVideoQuality = "surmusic.preferredVideoQuality"
         static let animatedCanvasEnabled = "surmusic.animatedCanvasEnabled"
         static let crossfadeSeconds = "surmusic.crossfadeSeconds"
+        static let automixEnabled = "surmusic.automixEnabled"
         static let lyricsOffsetsMs = "surmusic.lyricsOffsetsMs"
         static let hasCompletedOnboarding = "surmusic.hasCompletedOnboarding"
         static let userDisplayName = "surmusic.userDisplayName"
@@ -149,6 +150,13 @@ final class AppPreferences {
     var crossfadeSeconds: Double {
         didSet {
             UserDefaults.standard.set(crossfadeSeconds, forKey: Keys.crossfadeSeconds)
+        }
+    }
+
+    /// Smart Automix: monitors outro energy to start dual-player overlap early without quiet gaps.
+    var automixEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(automixEnabled, forKey: Keys.automixEnabled)
         }
     }
 
@@ -286,6 +294,7 @@ final class AppPreferences {
         } else {
             self.crossfadeSeconds = 3.0
         }
+        self.automixEnabled = UserDefaults.standard.bool(forKey: Keys.automixEnabled)
 
         if let savedOffsets = UserDefaults.standard.dictionary(forKey: Keys.lyricsOffsetsMs) as? [String: Double] {
             self.lyricsOffsetsMs = savedOffsets
