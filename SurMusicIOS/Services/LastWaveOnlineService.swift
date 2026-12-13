@@ -1458,14 +1458,14 @@ actor LastWaveOnlineService {
             let query = artist.isEmpty ? title : "\(title) \(artist)"
             if let matches = try? await searchSongs(query: query, limit: 6) {
                 let candidates = matches.filter { candidate in
-                    guard let cid = candidate.onlineVideoId, cid != videoId else { return false }
+                    guard let cid = candidate.videoId, cid != videoId else { return false }
                     if duration > 15 && candidate.duration > 15 {
                         return abs(candidate.duration - duration) <= 20
                     }
                     return true
                 }
                 for alt in candidates.prefix(2) {
-                    guard let altId = alt.onlineVideoId else { continue }
+                    guard let altId = alt.videoId else { continue }
                     let pass = await resolveAcrossClients(videoId: altId)
                     attempts.append(contentsOf: pass.attempts)
                     if let hit = pass.hit {
