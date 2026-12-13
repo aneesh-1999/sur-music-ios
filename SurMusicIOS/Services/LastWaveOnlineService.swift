@@ -1204,7 +1204,89 @@ actor LastWaveOnlineService {
 
     // MARK: - Stream Resolution (LastWave Direct Clients)
 
+    private let cacheExpiryMargin: TimeInterval = 180
+    private let totalResolutionTimeoutSeconds: TimeInterval = 14.0
+
+    private func streamCacheKey(for videoId: String) -> String {
+        "\(videoId)|\(isYouTubeSignedIn ? "auth" : "anon")"
+    }
+
+    private func effectiveExpiryDate(url: URL, expiresIn: Double) -> Date {
+        let fromTTL = Date().addingTimeInterval(max(60, expiresIn))
+        if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let expireStr = comps.queryItems?.first(where: { $0.name == "expire" })?.value,
+           let epoch = TimeInterval(expireStr) {
+            return min(fromTTL, Date(timeIntervalSince1970: epoch))
+        }
+        return fromTTL
+    }
+
+    private func withResolutionTimeout<T: Sendable>(
+        seconds: TimeInterval,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await operation()
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                throw OnlineError.classifiedFailure(.timeout, "Stream resolution timed out after \(Int(seconds))s")
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else {
+                throw OnlineError.classifiedFailure(.timeout, "Stream resolution timed out")
+            }
+            return first
+        }
+    }
+
+    private func probeStreamURL(
+        _ url: URL,
+        headers: [String: String]
+    ) async -> (ok: Bool, statusCode: Int?, detail: String, durationMs: Int) {
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let isHLS = url.pathExtension.lowercased() == "m3u8" || url.absoluteString.contains(".m3u8")
+        var req = URLRequest(url: url)
+        req.httpMethod = isHLS ? "HEAD" : "GET"
+        req.timeoutInterval = 3.5
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        for (k, v) in headers {
+            req.setValue(v, forHTTPHeaderField: k)
+        }
+        if !isHLS {
+            req.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+        }
+
+        do {
+            let (_, response) = try await apiSession.data(for: req)
+            let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+            if let http = response as? HTTPURLResponse {
+                if (200...299).contains(http.statusCode) {
+                    let mime = (http.mimeType ?? "").lowercased()
+                    if mime.contains("text/html") {
+                        return (false, http.statusCode, "Probe returned HTML instead of media", ms)
+                    }
+                    return (true, http.statusCode, "Probe HTTP \(http.statusCode)", ms)
+                }
+                return (false, http.statusCode, "Probe rejected with HTTP \(http.statusCode)", ms)
+            }
+            return (true, nil, "Probe succeeded", ms)
+        } catch {
+            let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+            return (false, nil, "Probe error: \(error.localizedDescription)", ms)
+        }
+    }
+
     private var lastAttemptLog: [String: [StreamAttemptEntry]] = [:]
+    private var lastResolvedSource: [String: String] = [:]
+
+    private func storeAttemptLog(videoId: String, source: String?, attempts: [StreamAttemptEntry]) {
+        lastAttemptLog[videoId] = attempts
+        if let source {
+            lastResolvedSource[videoId] = source
+        }
+    }
 
     private static func classifyError(_ error: Error) -> PlaybackFailureKind {
         if let oe = error as? OnlineError {
@@ -1243,64 +1325,66 @@ actor LastWaveOnlineService {
             }
         }
 
-        if let cached = streamCache[videoId], cached.expiresAt > Date().addingTimeInterval(60) {
-            let entry = StreamAttemptEntry(source: "YouTube(cache)", outcome: "ok", detail: "Cache hit", durationMs: 0)
+        let cacheKey = streamCacheKey(for: videoId)
+        if let cached = streamCache[cacheKey], cached.expiresAt > Date().addingTimeInterval(cacheExpiryMargin) {
+            let entry = StreamAttemptEntry(source: "YouTube(cache)", outcome: "ok", detail: "Account-keyed cache hit", durationMs: 0)
             publishReport(succeeded: true, source: "YouTube(cache)", attempts: [entry])
             return (cached.url, cached.headers)
         }
-        if let existingTask = inflightStreamTasks[videoId] {
+        if let existingTask = inflightStreamTasks[cacheKey] {
             let hit = try await existingTask.value
             publishReport(succeeded: true, source: "YouTube(shared)", attempts: lastAttemptLog[videoId] ?? [])
             return hit
         }
 
-        var collectedAttempts: [StreamAttemptEntry] = []
-        var winningSource = "YouTube"
-        var lastError: Error = OnlineError.noStreamFound
-
+        let timeoutSecs = totalResolutionTimeoutSeconds
         let task = Task<(url: URL, headers: [String: String]), Error> {
-            if visitorData == nil {
-                await ensureConfig()
-            }
+            try await self.withResolutionTimeout(seconds: timeoutSecs) {
+                var collectedAttempts: [StreamAttemptEntry] = []
+                var lastError: Error = OnlineError.noStreamFound
 
-            let firstPass = await resolveAcrossClients(videoId: videoId)
-            collectedAttempts.append(contentsOf: firstPass.attempts)
-            if let hit = firstPass.hit {
-                winningSource = hit.source
-                lastAttemptLog[videoId] = collectedAttempts
-                return (hit.url, hit.headers)
-            }
-            if let err = firstPass.lastError {
-                lastError = err
-            }
+                if await self.visitorData == nil {
+                    await self.ensureConfig()
+                }
 
-            // Automatic recovery retry: refresh visitorData/config once and re-race all clients
-            await ensureConfig(force: true)
-            let secondPass = await resolveAcrossClients(videoId: videoId)
-            collectedAttempts.append(contentsOf: secondPass.attempts)
-            if let retryHit = secondPass.hit {
-                winningSource = retryHit.source
-                lastAttemptLog[videoId] = collectedAttempts
-                return (retryHit.url, retryHit.headers)
-            }
-            if let err = secondPass.lastError {
-                lastError = err
-            }
+                let firstPass = await self.resolveAcrossClients(videoId: videoId)
+                collectedAttempts.append(contentsOf: firstPass.attempts)
+                if let hit = firstPass.hit {
+                    await self.storeAttemptLog(videoId: videoId, source: hit.source, attempts: collectedAttempts)
+                    return (hit.url, hit.headers)
+                }
+                if let err = firstPass.lastError {
+                    lastError = err
+                }
 
-            lastAttemptLog[videoId] = collectedAttempts
-            let kind = Self.classifyError(lastError)
-            throw OnlineError.classifiedFailure(kind, lastError.localizedDescription)
+                // Automatic recovery retry: refresh visitorData/config (respecting cooldown) and re-race
+                await self.ensureConfig(force: true)
+                let secondPass = await self.resolveAcrossClients(videoId: videoId)
+                collectedAttempts.append(contentsOf: secondPass.attempts)
+                if let retryHit = secondPass.hit {
+                    await self.storeAttemptLog(videoId: videoId, source: retryHit.source, attempts: collectedAttempts)
+                    return (retryHit.url, retryHit.headers)
+                }
+                if let err = secondPass.lastError {
+                    lastError = err
+                }
+
+                await self.storeAttemptLog(videoId: videoId, source: nil, attempts: collectedAttempts)
+                let kind = Self.classifyError(lastError)
+                throw OnlineError.classifiedFailure(kind, lastError.localizedDescription)
+            }
         }
 
-        inflightStreamTasks[videoId] = task
-        defer { inflightStreamTasks[videoId] = nil }
+        inflightStreamTasks[cacheKey] = task
+        defer { inflightStreamTasks[cacheKey] = nil }
         do {
             let hit = try await task.value
-            publishReport(succeeded: true, source: winningSource, attempts: collectedAttempts)
+            let source = lastResolvedSource[videoId] ?? "YouTube"
+            publishReport(succeeded: true, source: source, attempts: lastAttemptLog[videoId] ?? [])
             return hit
         } catch {
             let kind = Self.classifyError(error)
-            publishReport(succeeded: false, source: nil, attempts: collectedAttempts, failureKind: kind, summary: error.localizedDescription)
+            publishReport(succeeded: false, source: nil, attempts: lastAttemptLog[videoId] ?? [], failureKind: kind, summary: error.localizedDescription)
             throw error
         }
     }
@@ -1469,10 +1553,11 @@ actor LastWaveOnlineService {
 
         if let winner {
             recordClientSuccess(clientIndex: winner.index, videoId: videoId)
-            streamCache[videoId] = CachedStream(
+            let cacheKey = streamCacheKey(for: videoId)
+            streamCache[cacheKey] = CachedStream(
                 url: winner.url,
                 headers: winner.headers,
-                expiresAt: Date().addingTimeInterval(winner.expiresIn)
+                expiresAt: effectiveExpiryDate(url: winner.url, expiresIn: winner.expiresIn)
             )
             return ((winner.url, winner.headers, winner.clientName), attempts, nil)
         }
@@ -1483,10 +1568,11 @@ actor LastWaveOnlineService {
     private func resolveWithClient(videoId: String, index: Int) async throws -> (url: URL, headers: [String: String]) {
         let client = Self.directClients[index]
         let res = try await fetchStreamCandidate(videoId: videoId, client: client)
-        streamCache[videoId] = CachedStream(
+        let cacheKey = streamCacheKey(for: videoId)
+        streamCache[cacheKey] = CachedStream(
             url: res.url,
             headers: res.headers,
-            expiresAt: Date().addingTimeInterval(res.expiresIn)
+            expiresAt: effectiveExpiryDate(url: res.url, expiresIn: res.expiresIn)
         )
         return (res.url, res.headers)
     }
@@ -1552,6 +1638,13 @@ actor LastWaveOnlineService {
         ]
         if let visitorData, !visitorData.isEmpty {
             headers["X-Goog-Visitor-Id"] = visitorData
+        }
+        let probe = await probeStreamURL(streamURL, headers: headers)
+        if !probe.ok {
+            if let status = probe.statusCode {
+                throw OnlineError.httpError(status, probe.detail)
+            }
+            throw OnlineError.networkError(probe.detail)
         }
         let expiresIn = Double((streamingData["expiresInSeconds"] as? String) ?? "3600") ?? 3600
         return (streamURL, headers, expiresIn)
