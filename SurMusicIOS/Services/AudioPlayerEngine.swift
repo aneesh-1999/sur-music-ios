@@ -776,8 +776,16 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                 self.onTrackPlayed?(track)
 
                 if let loadedDuration = try? await asset.load(.duration) {
-                    let secs = CMTimeGetSeconds(loadedDuration)
-                    if secs.isFinite && secs > 0, self.currentTrack?.id == track.id {
+                    var secs = CMTimeGetSeconds(loadedDuration)
+                    if let audioTrack = try? await asset.loadTracks(withMediaType: .audio).first,
+                       let timeRange = try? await audioTrack.load(.timeRange) {
+                        let trackSecs = CMTimeGetSeconds(timeRange.duration)
+                        if trackSecs.isFinite && trackSecs > 10 && abs(trackSecs - track.duration) < abs(secs - track.duration) {
+                            secs = trackSecs
+                        }
+                    }
+                    let isSuspiciouslyLong = track.duration > 30 && secs > track.duration * 1.35
+                    if secs.isFinite && secs > 0, !isSuspiciouslyLong, self.currentTrack?.id == track.id {
                         self.duration = secs
                         self.updateNowPlayingInfo()
                     }
