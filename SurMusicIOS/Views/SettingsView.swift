@@ -313,6 +313,24 @@ struct SettingsView: View {
 
                             Divider().padding(.leading, 56)
 
+                            Toggle(isOn: $preferences.normalizeVolume) {
+                                HStack(spacing: 12) {
+                                    settingsIconBadge("speaker.wave.2.circle.fill", tint: .teal)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Loudness Normalization")
+                                            .font(.subheadline.weight(.medium))
+                                        Text("Uses YouTube loudness metadata when available")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .tint(Color.surAccent)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+
+                            Divider().padding(.leading, 56)
+
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 12) {
                                     settingsIconBadge("person.badge.key.fill", tint: ytAuth.isSignedIn ? .green : .red)
