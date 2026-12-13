@@ -28,6 +28,7 @@ struct SettingsView: View {
 
     @State private var showEqualizer = false
     @State private var showBackupExporter = false
+    @State private var diagnosticsCopied = false
     @State private var showBackupImporter = false
     @State private var backupDoc: BackupDocument?
     @State private var statusBanner: String?
@@ -248,7 +249,7 @@ struct SettingsView: View {
                     }
 
                     // 3. Audio & Equalizer Section
-                    if matchesSearch("Audio & Playback", keywords: "crossfade audio equalizer eq") {
+                    if matchesSearch("Audio & Playback", keywords: "crossfade audio equalizer eq diagnostics logs copy") {
                         settingsSection(title: "Audio & Playback") {
                         VStack(spacing: 0) {
                             Button {
@@ -289,6 +290,29 @@ struct SettingsView: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
+
+                            Divider().padding(.leading, 56)
+
+                            Button {
+                                Haptics.light()
+                                let report = PlaybackDiagnosticsStore.shared.formattedReport(platform: "iOS")
+                                UIPasteboard.general.string = report
+                                diagnosticsCopied = true
+                                Task { @MainActor in
+                                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                                    diagnosticsCopied = false
+                                }
+                            } label: {
+                                let count = PlaybackDiagnosticsStore.shared.recentReports.count
+                                settingsIconRow(
+                                    icon: diagnosticsCopied ? "checkmark.circle.fill" : "doc.on.doc",
+                                    tint: diagnosticsCopied ? .green : .blue,
+                                    title: diagnosticsCopied ? "Diagnostics Copied" : "Copy Playback Diagnostics",
+                                    trailingText: count > 0 ? "\(count) tracks" : "Ready",
+                                    showChevron: false
+                                )
+                            }
+                            .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.98))
                         }
                     }
 

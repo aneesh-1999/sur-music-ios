@@ -727,12 +727,20 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
             do {
                 let resolved: (url: URL, headers: [String: String])
                 do {
-                    resolved = try await LastWaveOnlineService.shared.resolveStream(videoId: videoId)
+                    resolved = try await LastWaveOnlineService.shared.resolveStream(
+                        videoId: videoId,
+                        title: track.title,
+                        artist: track.artist
+                    )
                 } catch {
                     // Brief automatic retry if initial network/visitorData handshake hiccupped
                     try? await Task.sleep(nanoseconds: 250_000_000)
                     guard !Task.isCancelled else { return }
-                    resolved = try await LastWaveOnlineService.shared.resolveStream(videoId: videoId)
+                    resolved = try await LastWaveOnlineService.shared.resolveStream(
+                        videoId: videoId,
+                        title: track.title,
+                        artist: track.artist
+                    )
                 }
                 guard !Task.isCancelled, let self, self.currentTrack?.id == track.id else { return }
 
@@ -757,6 +765,7 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                 }
                 player.playImmediately(atRate: self.playbackRate)
 
+                PlaybackDiagnosticsStore.shared.clearBanner()
                 self.isPlaying = true
                 self.updateNowPlayingInfo()
                 self.onTrackPlayed?(track)
@@ -772,9 +781,27 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                 guard !Task.isCancelled, let self else { return }
                 self.isLoadingStream = false
                 self.isPlaying = false
+                let kind: PlaybackFailureKind = {
+                    if let oe = error as? LastWaveOnlineService.OnlineError {
+                        return oe.failureKind
+                    }
+                    return PlaybackFailureKind.classify(error: error)
+                }()
+                PlaybackDiagnosticsStore.shared.showFailure(
+                    trackTitle: track.title,
+                    videoId: videoId,
+                    kind: kind,
+                    detail: error.localizedDescription
+                )
                 self.onPlaybackError?("Could not stream \"\(track.title)\": \(error.localizedDescription)")
             }
         }
+    }
+
+    func retryCurrentTrack() {
+        guard let track = currentTrack else { return }
+        PlaybackDiagnosticsStore.shared.clearBanner()
+        startPlayback(of: track)
     }
 
     private func attachAVPlayerObservers(to player: AVPlayer, item: AVPlayerItem) {

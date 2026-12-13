@@ -111,6 +111,66 @@ struct RootTabView: View {
                 .allowsHitTesting(showNowPlaying)
                 .zIndex(50)
             }
+
+            if let banner = PlaybackDiagnosticsStore.shared.activeBanner {
+                VStack {
+                    HStack(spacing: 10) {
+                        Image(systemName: banner.kind.symbolName)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.surAccent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(banner.kind.shortBadge.uppercased())
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Color.surAccent)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.surAccent.opacity(0.16), in: Capsule())
+                                Text(banner.trackTitle)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                            }
+                            Text(banner.message)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                        Spacer(minLength: 4)
+                        Button("Retry") {
+                            Haptics.light()
+                            player.retryCurrentTrack()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.surAccent, in: Capsule())
+
+                        Button {
+                            Haptics.selection()
+                            PlaybackDiagnosticsStore.shared.clearBanner()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 24, height: 24)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                    )
+                    .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
+                    .padding(.horizontal, 16)
+                    .padding(.top, max(8, windowSafeAreaInsets.top + 6))
+                    Spacer()
+                }
+                .zIndex(90)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
         .background {
             GeometryReader { geo in
