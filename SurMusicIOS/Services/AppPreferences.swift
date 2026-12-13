@@ -106,6 +106,9 @@ final class AppPreferences {
         static let normalizeVolume = "surmusic.normalizeVolume"
         static let skipSilenceEnabled = "surmusic.skipSilenceEnabled"
         static let lyricsOffsetsMs = "surmusic.lyricsOffsetsMs"
+        static let lyricsBaseCorrectionMs = "surmusic.lyricsBaseCorrectionMs"
+        static let lyricsTranslationLanguage = "surmusic.lyricsTranslationLanguage"
+        static let lyricsRomanizeEnabled = "surmusic.lyricsRomanizeEnabled"
         static let hasCompletedOnboarding = "surmusic.hasCompletedOnboarding"
         static let userDisplayName = "surmusic.userDisplayName"
         static let accentTheme = "surmusic.accentTheme"
@@ -171,6 +174,27 @@ final class AppPreferences {
     var skipSilenceEnabled: Bool {
         didSet {
             UserDefaults.standard.set(skipSilenceEnabled, forKey: Keys.skipSilenceEnabled)
+        }
+    }
+
+    /// Global base correction in milliseconds (default +180 ms), configurable by user.
+    var lyricsBaseCorrectionMs: Double {
+        didSet {
+            UserDefaults.standard.set(lyricsBaseCorrectionMs, forKey: Keys.lyricsBaseCorrectionMs)
+        }
+    }
+
+    /// Target language code for lyrics translation ("" = Off).
+    var lyricsTranslationLanguage: String {
+        didSet {
+            UserDefaults.standard.set(lyricsTranslationLanguage, forKey: Keys.lyricsTranslationLanguage)
+        }
+    }
+
+    /// Show transliterated Latin romanization under non-Latin lyrics.
+    var lyricsRomanizeEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(lyricsRomanizeEnabled, forKey: Keys.lyricsRomanizeEnabled)
         }
     }
 
@@ -258,6 +282,27 @@ final class AppPreferences {
         return max(0, lastPlaybackTime)
     }
 
+    enum AudioSourceKind: String, Sendable {
+        case local = "Local File"
+        case youtube = "YouTube"
+        case jiosaavn = "JioSaavn"
+
+        static func detect(from track: Track?) -> AudioSourceKind {
+            guard let track else { return .youtube }
+            if !track.isOnline { return .local }
+            let urlStr = track.url.absoluteString.lowercased()
+            if urlStr.contains("saavn") || urlStr.contains("jiosaavn") || (track.videoId ?? "").hasPrefix("saavn_") {
+                return .jiosaavn
+            }
+            return .youtube
+        }
+    }
+
+    func effectiveLyricsOffsetMs(for track: Track?) -> Double {
+        let trackOffset = track.map { lyricsOffsetMs(for: $0) } ?? 0
+        return lyricsBaseCorrectionMs + trackOffset
+    }
+
     func lyricsOffsetMs(for track: Track) -> Double {
         lyricsOffsetsMs[trackOffsetKey(for: track)] ?? 0
     }
@@ -315,6 +360,18 @@ final class AppPreferences {
             self.normalizeVolume = true
         }
         self.skipSilenceEnabled = UserDefaults.standard.bool(forKey: Keys.skipSilenceEnabled)
+
+        if UserDefaults.standard.object(forKey: Keys.lyricsBaseCorrectionMs) != nil {
+            self.lyricsBaseCorrectionMs = UserDefaults.standard.double(forKey: Keys.lyricsBaseCorrectionMs)
+        } else {
+            self.lyricsBaseCorrectionMs = 180
+        }
+        self.lyricsTranslationLanguage = UserDefaults.standard.string(forKey: Keys.lyricsTranslationLanguage) ?? ""
+        if UserDefaults.standard.object(forKey: Keys.lyricsRomanizeEnabled) != nil {
+            self.lyricsRomanizeEnabled = UserDefaults.standard.bool(forKey: Keys.lyricsRomanizeEnabled)
+        } else {
+            self.lyricsRomanizeEnabled = true
+        }
 
         if let savedOffsets = UserDefaults.standard.dictionary(forKey: Keys.lyricsOffsetsMs) as? [String: Double] {
             self.lyricsOffsetsMs = savedOffsets

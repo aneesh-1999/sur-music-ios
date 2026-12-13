@@ -628,6 +628,43 @@ struct NowPlayingSheet: View {
                     } label: {
                         Label("Lyrics Timing Offset", systemImage: "timer")
                     }
+
+                    Menu {
+                        ForEach([
+                            ("", "Off"),
+                            ("en", "English"),
+                            ("hi", "Hindi"),
+                            ("ne", "Nepali"),
+                            ("es", "Spanish"),
+                            ("ja", "Japanese"),
+                            ("ko", "Korean")
+                        ], id: \.0) { code, label in
+                            Button {
+                                restartImmersiveTimer()
+                                Haptics.selection()
+                                AppPreferences.shared.lyricsTranslationLanguage = code
+                            } label: {
+                                if AppPreferences.shared.lyricsTranslationLanguage == code {
+                                    Label(label, systemImage: "checkmark")
+                                } else {
+                                    Text(label)
+                                }
+                            }
+                        }
+                    } label: {
+                        Label("Translate Lyrics", systemImage: "character.bubble")
+                    }
+
+                    Button {
+                        restartImmersiveTimer()
+                        Haptics.selection()
+                        AppPreferences.shared.lyricsRomanizeEnabled.toggle()
+                    } label: {
+                        Label(
+                            AppPreferences.shared.lyricsRomanizeEnabled ? "Hide Romanization" : "Show Romanization",
+                            systemImage: "textformat.abc"
+                        )
+                    }
                 }
 
                 Divider()

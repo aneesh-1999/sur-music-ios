@@ -24,6 +24,8 @@ struct LyricsKaraokeView: View {
     @State private var showShareCard = false
     @State private var userPausedAutoScroll = false
     @State private var autoScrollResumeTask: Task<Void, Never>?
+    @State private var translatedLines: [Int: String] = [:]
+    @State private var preferences = AppPreferences.shared
 
     var body: some View {
         VStack(spacing: 8) {
@@ -178,12 +180,29 @@ struct LyricsKaraokeView: View {
         .task(id: track.id) {
             isLoading = true
             userPausedAutoScroll = false
-            timingOffset = AppPreferences.shared.lyricsOffsetMs(for: track) / 1000.0
+            translatedLines = [:]
+            timingOffset = preferences.effectiveLyricsOffsetMs(for: track) / 1000.0
             result = await LyricsService.shared.fetchLyrics(title: track.title, artist: track.artist, duration: track.duration)
             isLoading = false
+            await refreshTranslation()
+        }
+        .task(id: preferences.lyricsTranslationLanguage) {
+            await refreshTranslation()
         }
         .onChange(of: offsetVersion) { _, _ in
-            timingOffset = AppPreferences.shared.lyricsOffsetMs(for: track) / 1000.0
+            timingOffset = preferences.effectiveLyricsOffsetMs(for: track) / 1000.0
+        }
+    }
+
+    private func refreshTranslation() async {
+        let lang = preferences.lyricsTranslationLanguage
+        guard !lang.isEmpty, let lines = result?.lines, !lines.isEmpty else {
+            translatedLines = [:]
+            return
+        }
+        let map = await LyricsService.shared.translate(lines: lines, targetLanguage: lang)
+        if preferences.lyricsTranslationLanguage == lang {
+            translatedLines = map
         }
     }
 
@@ -221,16 +240,30 @@ struct LyricsKaraokeView: View {
                 EmptyView()
             }
         } else if isActive {
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying || isTransitioning || reduceMotion)) { _ in
-                let effectiveTime = player.livePlaybackTime + timingOffset
-                activeKaraokeText(line: line, effectiveTime: effectiveTime, nextLineTime: nextLineTime)
-                    .font(.system(size: activeFontSize, weight: .bold))
-                    .lineSpacing(4)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .scaleEffect(reduceMotion ? 1.0 : 1.03, anchor: .leading)
-                    .shadow(color: .black.opacity(0.32), radius: 4, y: 1)
-                    .shadow(color: .white.opacity(0.22), radius: 8, y: 0)
+            VStack(alignment: .leading, spacing: 4) {
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying || isTransitioning || reduceMotion)) { _ in
+                    let effectiveTime = player.livePlaybackTime + timingOffset
+                    activeKaraokeText(line: line, effectiveTime: effectiveTime, nextLineTime: nextLineTime)
+                        .font(.system(size: activeFontSize, weight: .bold))
+                        .lineSpacing(4)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .scaleEffect(reduceMotion ? 1.0 : 1.03, anchor: .leading)
+                        .shadow(color: .black.opacity(0.32), radius: 4, y: 1)
+                        .shadow(color: .white.opacity(0.22), radius: 8, y: 0)
+                }
+                if preferences.lyricsRomanizeEnabled, let romanized = LyricsService.romanize(line.text) {
+                    Text(romanized)
+                        .font(.system(size: max(14, activeFontSize * 0.52), weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                        .multilineTextAlignment(.leading)
+                }
+                if let translated = translatedLines[line.id] {
+                    Text(translated)
+                        .font(.system(size: max(14, activeFontSize * 0.54), weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.84))
+                        .multilineTextAlignment(.leading)
+                }
             }
             .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: isActive)
         } else {
@@ -239,16 +272,31 @@ struct LyricsKaraokeView: View {
                 : max(0.24, 0.50 - Double(distance) * 0.07)
             let blurAmount: CGFloat = (!reduceMotion && distance <= 5) ? min(2.6, CGFloat(distance) * 0.62) : 0
 
-            Text(line.text)
-                .font(.system(size: inactiveFontSize, weight: .bold))
-                .lineSpacing(3)
-                .foregroundStyle(Color.white.opacity(alpha))
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .scaleEffect(reduceMotion ? 1.0 : 0.96, anchor: .leading)
-                .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                .blur(radius: blurAmount)
-                .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: isActive)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(line.text)
+                    .font(.system(size: inactiveFontSize, weight: .bold))
+                    .lineSpacing(3)
+                    .foregroundStyle(Color.white.opacity(alpha))
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if preferences.lyricsRomanizeEnabled, let romanized = LyricsService.romanize(line.text) {
+                    Text(romanized)
+                        .font(.system(size: max(12, inactiveFontSize * 0.5), weight: .medium))
+                        .foregroundStyle(Color.white.opacity(alpha * 0.8))
+                        .multilineTextAlignment(.leading)
+                }
+                if let translated = translatedLines[line.id] {
+                    Text(translated)
+                        .font(.system(size: max(12, inactiveFontSize * 0.52), weight: .medium))
+                        .foregroundStyle(Color.white.opacity(alpha * 0.85))
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .scaleEffect(reduceMotion ? 1.0 : 0.96, anchor: .leading)
+            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+            .blur(radius: blurAmount)
+            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: isActive)
         }
     }
 
