@@ -1528,10 +1528,14 @@ actor LastWaveOnlineService {
         let now = Date()
         let signedIn = isYouTubeSignedIn
         var baseOrder: [Int] = []
-        if Self.directClients.indices.contains(preferredClientIndex) {
+        if signedIn, let webIdx = Self.directClients.firstIndex(where: { $0.supportsAuthenticated }) {
+            baseOrder.append(webIdx)
+        }
+        if Self.directClients.indices.contains(preferredClientIndex),
+           !baseOrder.contains(preferredClientIndex) {
             baseOrder.append(preferredClientIndex)
         }
-        for idx in Self.directClients.indices where idx != preferredClientIndex {
+        for idx in Self.directClients.indices where !baseOrder.contains(idx) {
             baseOrder.append(idx)
         }
 
@@ -2210,7 +2214,7 @@ actor LastWaveOnlineService {
         if let deviceMake = client.deviceMake { clientObj["deviceMake"] = deviceMake }
         if let deviceModel = client.deviceModel { clientObj["deviceModel"] = deviceModel }
         if let sdk = client.androidSdkVersion { clientObj["androidSdkVersion"] = sdk }
-        if let visitorData, !visitorData.isEmpty {
+        if client.supportsAuthenticated, let visitorData, !visitorData.isEmpty {
             clientObj["visitorData"] = visitorData
         }
 
