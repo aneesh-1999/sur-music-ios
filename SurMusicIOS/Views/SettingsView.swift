@@ -261,7 +261,7 @@ struct SettingsView: View {
                                 settingsIconRow(
                                     icon: "slider.vertical.3",
                                     tint: .indigo,
-                                    title: "10-Band Equalizer",
+                                    title: "15-Band Equalizer",
                                     trailingText: EqualizerEngine.shared.isEnabled ? "On" : "Off",
                                     showChevron: true
                                 )

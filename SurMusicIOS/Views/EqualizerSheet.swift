@@ -3,6 +3,9 @@ import SwiftUI
 struct EqualizerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var eq = EqualizerEngine.shared
+    @State private var showImportAlert = false
+    @State private var importName = ""
+    @State private var importText = ""
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -29,6 +32,19 @@ struct EqualizerSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
+
+                        Button {
+                            Haptics.light()
+                            showImportAlert = true
+                        } label: {
+                            Text("Import")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .liquidGlassCapsule(interactive: true)
+                        }
+                        .buttonStyle(SurPressScaleButtonStyle())
 
                         Button {
                             Haptics.selection()
@@ -75,7 +91,7 @@ struct EqualizerSheet: View {
                             )
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("10-Band Equalizer")
+                            Text("15-Band Equalizer")
                                 .font(.subheadline.weight(.semibold))
                             Text(eq.isEnabled ? "Active audio shaping" : "Bypassed")
                                 .font(.caption)
@@ -168,8 +184,8 @@ struct EqualizerSheet: View {
                                 .allowsHitTesting(false)
                             }
 
-                            // 10 Interactive Vertical Faders
-                            HStack(spacing: 4) {
+                            // 15 Interactive Vertical Faders
+                            HStack(spacing: 2) {
                                 ForEach(0..<EqualizerEngine.frequencies.count, id: \.self) { idx in
                                     verticalBandFader(index: idx)
                                 }
@@ -192,16 +208,40 @@ struct EqualizerSheet: View {
                         title: "Headphone Profiles",
                         presets: EqualizerEngine.headphonePresets
                     )
+
+                    if !eq.customPresets.isEmpty {
+                        presetSection(
+                            title: "Imported Presets",
+                            presets: eq.customPresets
+                        )
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 32)
             }
         }
         .background(Color.surSurfaceBackground)
+        .alert("Import EQ Preset", isPresented: $showImportAlert) {
+            TextField("Preset name (optional)", text: $importName)
+            TextField("Paste AutoEQ GraphicEQ, JSON, or 15 numbers", text: $importText)
+            Button("Import") {
+                if eq.importPreset(from: importText, customName: importName) != nil {
+                    Haptics.light()
+                }
+                importName = ""
+                importText = ""
+            }
+            Button("Cancel", role: .cancel) {
+                importName = ""
+                importText = ""
+            }
+        } message: {
+            Text("Supports AutoEQ GraphicEQ, EqualizerAPO, JSON, or 15 gain values (-12 to +12 dB).")
+        }
     }
 
     private var activePresetName: String {
-        let all = EqualizerEngine.soundPresets + EqualizerEngine.headphonePresets
+        let all = EqualizerEngine.soundPresets + EqualizerEngine.headphonePresets + eq.customPresets
         return all.first(where: { $0.id == eq.selectedPresetID })?.name ?? "Custom"
     }
 
@@ -281,6 +321,19 @@ struct EqualizerSheet: View {
                 HStack(spacing: 8) {
                     ForEach(presets) { preset in
                         let selected = eq.selectedPresetID == preset.id
+                        Button {
+                            Haptics.light()
+                            showImportAlert = true
+                        } label: {
+                            Text("Import")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .liquidGlassCapsule(interactive: true)
+                        }
+                        .buttonStyle(SurPressScaleButtonStyle())
+
                         Button {
                             Haptics.selection()
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {

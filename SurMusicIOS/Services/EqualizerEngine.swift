@@ -3,60 +3,63 @@ import AVFoundation
 import MediaToolbox
 import Observation
 
-struct EQPreset: Identifiable, Hashable, Sendable {
-    enum Category: String, Sendable {
+struct EQPreset: Identifiable, Hashable, Codable, Sendable {
+    enum Category: String, Codable, Sendable {
         case sound = "Sound Presets"
         case headphone = "Headphone AutoEQ"
+        case imported = "Imported Presets"
     }
 
     let id: String
     let name: String
     let category: Category
     let subtitle: String
-    /// Gain in dB (-12...+12) for the 10 ISO bands:
-    /// [32, 64, 125, 250, 500, 1k, 2k, 4k, 8k, 16k]
+    /// Gain in dB (-12...+12) for the 15 ISO 2/3-octave bands:
+    /// [25, 40, 63, 100, 160, 250, 400, 630, 1k, 1.6k, 2.5k, 4k, 6.3k, 10k, 16k]
     let gains: [Float]
 }
 
-/// Real-time 10-Band Parametric Equalizer + Headphone AutoEQ engine.
+/// Real-time 15-Band Parametric Equalizer + Headphone AutoEQ engine.
 /// Applies live DSP to both online streams (via MTAudioProcessingTap) and local playback.
 @MainActor
 @Observable
 final class EqualizerEngine {
     static let shared = EqualizerEngine()
 
-    static let frequencies: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
-    static let frequencyLabels: [String] = ["32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"]
+    static let bandCount = 15
+    static let frequencies: [Float] = [25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000]
+    static let frequencyLabels: [String] = ["25", "40", "63", "100", "160", "250", "400", "630", "1K", "1.6K", "2.5K", "4K", "6.3K", "10K", "16K"]
 
     static let soundPresets: [EQPreset] = [
-        EQPreset(id: "flat", name: "Flat", category: .sound, subtitle: "Uncolored reference", gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-        EQPreset(id: "apple", name: "Apple Music", category: .sound, subtitle: "Balanced warmth & clarity", gains: [2.5, 2.0, 1.0, 0.0, -0.5, 0.0, 1.0, 2.0, 2.5, 2.0]),
-        EQPreset(id: "bass", name: "Bass Boost", category: .sound, subtitle: "Deep sub-bass punch", gains: [6.5, 5.5, 4.0, 2.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0]),
-        EQPreset(id: "pop", name: "Pop", category: .sound, subtitle: "Crisp vocals & punchy lows", gains: [-1.0, 1.5, 3.0, 2.5, 0.5, -1.0, -0.5, 1.5, 2.5, 2.5]),
-        EQPreset(id: "rock", name: "Rock", category: .sound, subtitle: "Driving guitars & drums", gains: [4.5, 3.0, 1.5, 0.0, -1.5, -0.5, 1.5, 3.5, 4.5, 4.0]),
-        EQPreset(id: "hiphop", name: "Hip-Hop", category: .sound, subtitle: "Heavy 808s & crisp hi-hats", gains: [5.5, 4.5, 2.5, 1.0, -1.0, -0.5, 1.0, 2.0, 3.0, 3.5]),
-        EQPreset(id: "rnb", name: "R&B", category: .sound, subtitle: "Rich low-end & silky mids", gains: [4.0, 5.0, 2.5, 0.5, -1.5, 0.5, 2.0, 2.0, 2.5, 3.0]),
-        EQPreset(id: "electronic", name: "Electronic", category: .sound, subtitle: "Sub impact & airy highs", gains: [5.0, 4.0, 1.5, -1.0, -1.5, 0.5, 1.5, 3.0, 4.5, 5.0]),
-        EQPreset(id: "jazz", name: "Jazz", category: .sound, subtitle: "Warm acoustic presence", gains: [2.5, 2.0, 1.0, 1.5, -1.0, -0.5, 1.0, 2.0, 3.0, 2.5]),
-        EQPreset(id: "vocal", name: "Vocal Boost", category: .sound, subtitle: "Forward voice & lyrics", gains: [-2.0, -1.5, -0.5, 1.0, 3.0, 4.5, 4.0, 2.5, 1.0, 0.0]),
-        EQPreset(id: "latenight", name: "Late Night", category: .sound, subtitle: "Gentle lows, clear detail", gains: [-2.5, -1.5, 0.0, 1.0, 1.5, 2.0, 2.0, 1.5, 0.5, -1.0])
+        EQPreset(id: "flat", name: "Flat", category: .sound, subtitle: "Uncolored reference", gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        EQPreset(id: "apple", name: "Apple Music", category: .sound, subtitle: "Balanced warmth & clarity", gains: [2.5, 2.2, 2.0, 1.3, 0.7, 0.0, -0.3, -0.4, 0.0, 0.7, 1.3, 2.0, 2.3, 2.5, 2.0]),
+        EQPreset(id: "bass", name: "Bass Boost", category: .sound, subtitle: "Deep sub-bass punch", gains: [6.8, 6.2, 5.5, 4.5, 3.2, 2.0, 0.8, 0.0, 0.0, 0.0, 0.2, 0.5, 0.8, 1.0, 1.0]),
+        EQPreset(id: "pop", name: "Pop", category: .sound, subtitle: "Crisp vocals & punchy lows", gains: [-1.2, 0.2, 1.5, 2.6, 2.8, 2.5, 1.3, 0.2, -1.0, -0.7, 0.2, 1.5, 2.2, 2.5, 2.5]),
+        EQPreset(id: "rock", name: "Rock", category: .sound, subtitle: "Driving guitars & drums", gains: [4.8, 3.8, 3.0, 2.0, 1.0, 0.0, -0.9, -1.5, -0.5, 0.8, 2.2, 3.5, 4.2, 4.5, 4.0]),
+        EQPreset(id: "hiphop", name: "Hip-Hop", category: .sound, subtitle: "Heavy 808s & crisp hi-hats", gains: [6.0, 5.2, 4.5, 3.2, 2.0, 1.0, -0.2, -1.0, -0.5, 0.5, 1.3, 2.0, 2.7, 3.2, 3.5]),
+        EQPreset(id: "rnb", name: "R&B", category: .sound, subtitle: "Rich low-end & silky mids", gains: [4.0, 4.6, 5.0, 3.4, 1.8, 0.5, -0.8, -1.2, 0.5, 1.5, 2.0, 2.0, 2.3, 2.7, 3.0]),
+        EQPreset(id: "electronic", name: "Electronic", category: .sound, subtitle: "Sub impact & airy highs", gains: [5.4, 4.7, 4.0, 2.3, 0.5, -1.0, -1.3, -1.0, 0.5, 1.2, 2.0, 3.0, 4.0, 4.7, 5.0]),
+        EQPreset(id: "jazz", name: "Jazz", category: .sound, subtitle: "Warm acoustic presence", gains: [2.5, 2.2, 2.0, 1.3, 1.3, 1.5, 0.0, -0.9, -0.5, 0.5, 1.3, 2.0, 2.7, 2.8, 2.5]),
+        EQPreset(id: "vocal", name: "Vocal Boost", category: .sound, subtitle: "Forward voice & lyrics", gains: [-2.2, -1.8, -1.5, -0.8, 0.2, 1.0, 2.2, 3.4, 4.5, 4.2, 3.5, 2.5, 1.5, 0.7, 0.0]),
+        EQPreset(id: "latenight", name: "Late Night", category: .sound, subtitle: "Gentle lows, clear detail", gains: [-2.8, -2.1, -1.5, -0.5, 0.5, 1.0, 1.3, 1.6, 2.0, 2.0, 1.8, 1.5, 0.8, 0.0, -1.0])
     ]
 
     static let headphonePresets: [EQPreset] = [
-        EQPreset(id: "hp-app2", name: "AirPods Pro 2", category: .headphone, subtitle: "Harman target compensation", gains: [1.5, 0.5, -1.0, -1.0, 0.5, 1.5, 2.0, 1.0, 2.0, 1.5]),
-        EQPreset(id: "hp-apm", name: "AirPods Max", category: .headphone, subtitle: "Open-up upper mids & air", gains: [0.5, -0.5, -1.5, -1.0, 0.5, 1.5, 3.0, 2.5, 2.0, 2.5]),
-        EQPreset(id: "hp-xm5", name: "Sony WH-1000XM5", category: .headphone, subtitle: "Tame mid-bass bloat, lift detail", gains: [-1.5, -3.5, -3.0, -1.5, 0.5, 2.0, 2.5, 2.0, 3.0, 2.5]),
-        EQPreset(id: "hp-wf5", name: "Sony WF-1000XM5", category: .headphone, subtitle: "Balanced treble & vocal clarity", gains: [0.5, -1.5, -2.0, -1.0, 0.5, 1.5, 2.5, 3.0, 2.5, 2.0]),
-        EQPreset(id: "hp-bose", name: "Bose QC Ultra", category: .headphone, subtitle: "Clean bass & smooth treble", gains: [-1.0, -2.5, -2.0, -0.5, 1.0, 1.5, 2.0, 1.5, 2.5, 2.0]),
-        EQPreset(id: "hp-hd650", name: "Sennheiser HD 650", category: .headphone, subtitle: "Sub-bass lift & veil removal", gains: [4.5, 2.5, 0.5, -1.5, -0.5, 0.0, 1.0, 2.5, 3.0, 2.0]),
-        EQPreset(id: "hp-m50x", name: "Audio-Technica M50x", category: .headphone, subtitle: "Studio neutral Harman curve", gains: [1.5, -1.0, -2.0, 0.5, 1.5, 1.0, -0.5, -1.5, 1.0, 1.5]),
-        EQPreset(id: "hp-beats", name: "Beats Studio Pro", category: .headphone, subtitle: "Controlled bass & crisp highs", gains: [-1.0, -2.0, -1.5, 0.0, 1.0, 1.5, 2.0, 1.5, 2.5, 2.0])
+        EQPreset(id: "hp-app2", name: "AirPods Pro 2", category: .headphone, subtitle: "Harman target compensation", gains: [1.8, 1.1, 0.5, -0.5, -1.0, -1.0, 0.0, 0.7, 1.5, 1.8, 1.6, 1.0, 1.7, 2.0, 1.5]),
+        EQPreset(id: "hp-apm", name: "AirPods Max", category: .headphone, subtitle: "Open-up upper mids & air", gains: [0.8, 0.0, -0.5, -1.2, -1.4, -1.0, 0.0, 0.7, 1.5, 2.5, 2.8, 2.5, 2.2, 2.2, 2.5]),
+        EQPreset(id: "hp-xm5", name: "Sony WH-1000XM5", category: .headphone, subtitle: "Tame mid-bass bloat, lift detail", gains: [-1.2, -2.5, -3.5, -3.2, -2.4, -1.5, -0.2, 0.8, 2.0, 2.3, 2.3, 2.0, 2.7, 2.8, 2.5]),
+        EQPreset(id: "hp-wf5", name: "Sony WF-1000XM5", category: .headphone, subtitle: "Balanced treble & vocal clarity", gains: [0.8, -0.5, -1.5, -1.8, -1.5, -1.0, 0.0, 0.8, 1.5, 2.2, 2.7, 3.0, 2.7, 2.3, 2.0]),
+        EQPreset(id: "hp-bose", name: "Bose QC Ultra", category: .headphone, subtitle: "Clean bass & smooth treble", gains: [-0.8, -1.8, -2.5, -2.2, -1.3, -0.5, 0.5, 1.1, 1.5, 1.8, 1.8, 1.5, 2.2, 2.3, 2.0]),
+        EQPreset(id: "hp-hd650", name: "Sennheiser HD 650", category: .headphone, subtitle: "Sub-bass lift & veil removal", gains: [5.0, 3.8, 2.5, 1.2, -0.5, -1.5, -0.8, -0.4, 0.0, 0.7, 1.5, 2.5, 2.8, 2.7, 2.0]),
+        EQPreset(id: "hp-m50x", name: "Audio-Technica M50x", category: .headphone, subtitle: "Studio neutral Harman curve", gains: [1.8, 0.2, -1.0, -1.7, -0.8, 0.5, 1.2, 1.4, 1.0, 0.0, -0.9, -1.5, 0.2, 1.2, 1.5]),
+        EQPreset(id: "hp-beats", name: "Beats Studio Pro", category: .headphone, subtitle: "Controlled bass & crisp highs", gains: [-0.8, -1.5, -2.0, -1.7, -0.8, 0.0, 0.7, 1.1, 1.5, 1.8, 1.8, 1.5, 2.2, 2.3, 2.0])
     ]
 
     private enum Keys {
         static let enabled = "surmusic.eq.enabled"
         static let gains = "surmusic.eq.gains"
         static let presetID = "surmusic.eq.presetID"
+        static let customPresets = "surmusic.eq.customPresets"
     }
 
     var isEnabled: Bool {
@@ -72,10 +75,18 @@ final class EqualizerEngine {
         }
     }
 
+    var customPresets: [EQPreset] = [] {
+        didSet {
+            if let data = try? JSONEncoder().encode(customPresets) {
+                UserDefaults.standard.set(data, forKey: Keys.customPresets)
+            }
+        }
+    }
+
     var bandGains: [Float] {
         didSet {
-            if bandGains.count != 10 {
-                bandGains = Array(bandGains.prefix(10)) + Array(repeating: 0, count: max(0, 10 - bandGains.count))
+            if bandGains.count != Self.bandCount {
+                bandGains = Self.resampleGains(bandGains)
             }
             UserDefaults.standard.set(bandGains, forKey: Keys.gains)
             pushToSharedDSP()
@@ -95,10 +106,22 @@ final class EqualizerEngine {
 
         self.selectedPresetID = UserDefaults.standard.string(forKey: Keys.presetID) ?? "flat"
 
-        if let saved = UserDefaults.standard.array(forKey: Keys.gains) as? [NSNumber], saved.count == 10 {
-            self.bandGains = saved.map(\.floatValue)
+        if let data = UserDefaults.standard.data(forKey: Keys.customPresets),
+           let decoded = try? JSONDecoder().decode([EQPreset].self, from: data) {
+            self.customPresets = decoded
+        }
+
+        if let saved = UserDefaults.standard.array(forKey: Keys.gains) as? [NSNumber] {
+            if saved.count == Self.bandCount {
+                self.bandGains = saved.map(\.floatValue)
+            } else if saved.count == 10 {
+                let freqs10: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+                self.bandGains = Self.interpolatePairs(Array(zip(freqs10, saved.map(\.floatValue))))
+            } else {
+                self.bandGains = Array(repeating: 0, count: Self.bandCount)
+            }
         } else {
-            self.bandGains = Array(repeating: 0, count: 10)
+            self.bandGains = Array(repeating: 0, count: Self.bandCount)
         }
 
         pushToSharedDSP()
@@ -106,14 +129,14 @@ final class EqualizerEngine {
 
     func applyPreset(_ preset: EQPreset) {
         selectedPresetID = preset.id
-        bandGains = preset.gains
+        bandGains = Self.resampleGains(preset.gains)
         if preset.id != "flat" && !isEnabled {
             isEnabled = true
         }
     }
 
     func setBandGain(index: Int, gain: Float) {
-        guard index >= 0 && index < 10 else { return }
+        guard index >= 0 && index < Self.bandCount else { return }
         let clamped = min(max(gain, -12), 12)
         selectedPresetID = "custom"
         bandGains[index] = clamped
@@ -124,7 +147,120 @@ final class EqualizerEngine {
 
     func reset() {
         selectedPresetID = "flat"
-        bandGains = Array(repeating: 0, count: 10)
+        bandGains = Array(repeating: 0, count: Self.bandCount)
+    }
+
+    @discardableResult
+    func importPreset(from rawText: String, customName: String? = nil) -> EQPreset? {
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let fallbackName = (customName?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? "Imported \(customPresets.count + 1)"
+
+        var parsedName = fallbackName
+        var gains: [Float]?
+
+        if let data = trimmed.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) {
+            if let dict = obj as? [String: Any], let arr = dict["gains"] as? [NSNumber] {
+                if let n = dict["name"] as? String, !n.isEmpty { parsedName = n }
+                gains = Self.resampleGains(arr.map(\.floatValue))
+            } else if let arr = obj as? [NSNumber] {
+                gains = Self.resampleGains(arr.map(\.floatValue))
+            }
+        }
+
+        if gains == nil, trimmed.localizedCaseInsensitiveContains("GraphicEQ:") {
+            let body = trimmed.replacingOccurrences(of: "GraphicEQ:", with: "", options: .caseInsensitive)
+            var pairs: [(Float, Float)] = []
+            for entry in body.split(separator: ";") {
+                let parts = entry.split(whereSeparator: \.isWhitespace).compactMap { Float($0) }
+                if parts.count >= 2 {
+                    pairs.append((parts[0], parts[1]))
+                }
+            }
+            if pairs.count >= 3 {
+                gains = Self.interpolatePairs(pairs)
+            }
+        }
+
+        if gains == nil, trimmed.localizedCaseInsensitiveContains("Fc") && trimmed.localizedCaseInsensitiveContains("Gain") {
+            var pairs: [(Float, Float)] = []
+            let regex = try? NSRegularExpression(pattern: #"Fc\s+([0-9]+(?:\.[0-9]+)?)\s*Hz.*?Gain\s+(-?[0-9]+(?:\.[0-9]+)?)\s*dB"#, options: .caseInsensitive)
+            let ns = trimmed as NSString
+            regex?.enumerateMatches(in: trimmed, range: NSRange(location: 0, length: ns.length)) { match, _, _ in
+                guard let m = match, m.numberOfRanges >= 3 else { return }
+                if let fc = Float(ns.substring(with: m.range(at: 1))),
+                   let g = Float(ns.substring(with: m.range(at: 2))) {
+                    pairs.append((fc, g))
+                }
+            }
+            if !pairs.isEmpty {
+                gains = Self.interpolatePairs(pairs)
+            }
+        }
+
+        if gains == nil {
+            let nums = trimmed
+                .replacingOccurrences(of: ",", with: " ")
+                .split(whereSeparator: \.isWhitespace)
+                .compactMap { Float($0) }
+            if nums.count == Self.bandCount || nums.count == 10 {
+                gains = Self.resampleGains(nums)
+            }
+        }
+
+        guard let finalGains = gains else { return nil }
+        let preset = EQPreset(
+            id: "imported-\(UUID().uuidString.prefix(8))",
+            name: parsedName,
+            category: .imported,
+            subtitle: "Imported 15-band profile",
+            gains: finalGains.map { min(max($0, -12), 12) }
+        )
+        customPresets.append(preset)
+        applyPreset(preset)
+        return preset
+    }
+
+    func deleteCustomPreset(id: String) {
+        customPresets.removeAll { $0.id == id }
+        if selectedPresetID == id {
+            selectedPresetID = "custom"
+        }
+    }
+
+    private static func resampleGains(_ input: [Float]) -> [Float] {
+        if input.count == bandCount {
+            return input.map { min(max($0, -12), 12) }
+        }
+        if input.count == 10 {
+            let freqs10: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+            return interpolatePairs(Array(zip(freqs10, input)))
+        }
+        return Array(input.prefix(bandCount)) + Array(repeating: 0, count: max(0, bandCount - input.count))
+    }
+
+    private static func interpolatePairs(_ rawPairs: [(Float, Float)]) -> [Float] {
+        let sorted = rawPairs.sorted { $0.0 < $1.0 }
+        guard !sorted.isEmpty else { return Array(repeating: 0, count: bandCount) }
+        return frequencies.map { target in
+            if target <= sorted[0].0 { return min(max(sorted[0].1, -12), 12) }
+            if target >= sorted[sorted.count - 1].0 { return min(max(sorted[sorted.count - 1].1, -12), 12) }
+            for i in 0..<(sorted.count - 1) {
+                let (f1, g1) = sorted[i]
+                let (f2, g2) = sorted[i + 1]
+                if target >= f1 && target <= f2 {
+                    let log1 = log10(max(f1, 1))
+                    let log2 = log10(max(f2, 1))
+                    let logT = log10(max(target, 1))
+                    let t = log2 > log1 ? (logT - log1) / (log2 - log1) : 0
+                    return min(max(g1 + (g2 - g1) * t, -12), 12)
+                }
+            }
+            return 0
+        }
     }
 
     func attachLocalEQ(_ eq: AVAudioUnitEQ) {
@@ -141,16 +277,16 @@ final class EqualizerEngine {
 
     private func syncLocalEQ(_ eq: AVAudioUnitEQ) {
         eq.bypass = !isEnabled
-        for i in 0..<min(10, eq.bands.count) {
+        for i in 0..<min(Self.bandCount, eq.bands.count) {
             eq.bands[i].filterType = .parametric
             eq.bands[i].frequency = Self.frequencies[i]
-            eq.bands[i].bandwidth = 1.0
+            eq.bands[i].bandwidth = 0.67
             eq.bands[i].gain = bandGains[i]
             eq.bands[i].bypass = false
         }
     }
 
-    /// Creates an AVAudioMix with a real-time 10-band MTAudioProcessingTap for AVPlayerItem streaming.
+    /// Creates an AVAudioMix with a real-time 15-band MTAudioProcessingTap for AVPlayerItem streaming.
     func makeAudioMix(for asset: AVAsset) async -> AVAudioMix? {
         guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
               let audioTrack = tracks.first else {
@@ -221,7 +357,7 @@ final class EqualizerEngine {
 final class SharedEQDSPState: @unchecked Sendable {
     private let lock = NSLock()
     private var _enabled: Bool = false
-    private var _gains: [Float] = Array(repeating: 0, count: 10)
+    private var _gains: [Float] = Array(repeating: 0, count: 15)
     private var _version: UInt64 = 0
 
     func update(enabled: Bool, gains: [Float]) {
@@ -246,17 +382,17 @@ private final class TapContext {
     private var lastVersion: UInt64 = .max
     private var isEnabled: Bool = false
 
-    // 10 bands × 2 channels (L/R)
-    private var b0 = [Double](repeating: 1, count: 10)
-    private var b1 = [Double](repeating: 0, count: 10)
-    private var b2 = [Double](repeating: 0, count: 10)
-    private var a1 = [Double](repeating: 0, count: 10)
-    private var a2 = [Double](repeating: 0, count: 10)
+    // 15 bands × 2 channels (L/R)
+    private var b0 = [Double](repeating: 1, count: 15)
+    private var b1 = [Double](repeating: 0, count: 15)
+    private var b2 = [Double](repeating: 0, count: 15)
+    private var a1 = [Double](repeating: 0, count: 15)
+    private var a2 = [Double](repeating: 0, count: 15)
 
-    private var z1L = [Double](repeating: 0, count: 10)
-    private var z2L = [Double](repeating: 0, count: 10)
-    private var z1R = [Double](repeating: 0, count: 10)
-    private var z2R = [Double](repeating: 0, count: 10)
+    private var z1L = [Double](repeating: 0, count: 15)
+    private var z2L = [Double](repeating: 0, count: 15)
+    private var z1R = [Double](repeating: 0, count: 15)
+    private var z2R = [Double](repeating: 0, count: 15)
 
     init(dsp: SharedEQDSPState) {
         self.dsp = dsp
@@ -265,10 +401,10 @@ private final class TapContext {
     func prepare(sampleRate: Double) {
         self.sampleRate = sampleRate > 8000 ? sampleRate : 44_100
         self.lastVersion = .max
-        z1L = [Double](repeating: 0, count: 10)
-        z2L = [Double](repeating: 0, count: 10)
-        z1R = [Double](repeating: 0, count: 10)
-        z2R = [Double](repeating: 0, count: 10)
+        z1L = [Double](repeating: 0, count: 15)
+        z2L = [Double](repeating: 0, count: 15)
+        z1R = [Double](repeating: 0, count: 15)
+        z2R = [Double](repeating: 0, count: 15)
     }
 
     func process(bufferList: UnsafeMutablePointer<AudioBufferList>, frameCount: Int) {
@@ -302,7 +438,7 @@ private final class TapContext {
                     var xL = Double(floatPtr[frame * channels])
                     var xR = Double(floatPtr[frame * channels + 1])
 
-                    for band in 0..<10 {
+                    for band in 0..<15 {
                         let yL = b0[band] * xL + z1L[band]
                         z1L[band] = b1[band] * xL - a1[band] * yL + z2L[band]
                         z2L[band] = b2[band] * xL - a2[band] * yL
@@ -329,7 +465,7 @@ private final class TapContext {
     ) {
         for frame in 0..<count {
             var x = Double(samples[frame])
-            for band in 0..<10 {
+            for band in 0..<15 {
                 let y = b0[band] * x + z1[band]
                 z1[band] = b1[band] * x - a1[band] * y + z2[band]
                 z2[band] = b2[band] * x - a2[band] * y
@@ -340,11 +476,11 @@ private final class TapContext {
     }
 
     private func recomputeCoefficients(gains: [Float]) {
-        let freqs: [Double] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
-        let q = 1.41
-        for i in 0..<10 {
+        let freqs: [Double] = [25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000]
+        let q = 1.95
+        for i in 0..<15 {
             let f0 = min(freqs[i], sampleRate * 0.45)
-            let dbGain = Double(gains[i])
+            let dbGain = i < gains.count ? Double(gains[i]) : 0
             if abs(dbGain) < 0.05 {
                 b0[i] = 1; b1[i] = 0; b2[i] = 0; a1[i] = 0; a2[i] = 0
                 continue
