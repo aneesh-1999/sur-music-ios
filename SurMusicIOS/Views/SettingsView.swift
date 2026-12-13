@@ -29,6 +29,8 @@ struct SettingsView: View {
     @State private var showEqualizer = false
     @State private var showBackupExporter = false
     @State private var diagnosticsCopied = false
+    @State private var showYouTubeSignIn = false
+    @State private var ytAuth = YouTubeAuthService.shared
     @State private var showBackupImporter = false
     @State private var backupDoc: BackupDocument?
     @State private var statusBanner: String?
@@ -290,6 +292,53 @@ struct SettingsView: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
+
+                            Divider().padding(.leading, 56)
+
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 12) {
+                                    settingsIconBadge("person.badge.key.fill", tint: ytAuth.isSignedIn ? .green : .red)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("YouTube Music (Optional)")
+                                            .font(.subheadline.weight(.medium))
+                                        Text(ytAuth.isSignedIn
+                                             ? "Signed in · Stored in Apple Keychain"
+                                             : "For age-restricted & Premium audio")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if ytAuth.isSignedIn {
+                                        Button("Sign Out") {
+                                            Haptics.selection()
+                                            ytAuth.signOut()
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.red)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Color.red.opacity(0.12), in: Capsule())
+                                    } else {
+                                        Button("Sign In") {
+                                            Haptics.light()
+                                            showYouTubeSignIn = true
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(Color.surAccent, in: Capsule())
+                                    }
+                                }
+                                Text("Your session cookie is stored only in Apple Keychain (never UserDefaults) and sent solely to youtube.com / music.youtube.com.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .sheet(isPresented: $showYouTubeSignIn) {
+                                YouTubeMusicSignInSheet()
+                            }
 
                             Divider().padding(.leading, 56)
 

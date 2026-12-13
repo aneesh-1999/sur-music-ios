@@ -15,6 +15,7 @@
 		1728C6BF780A9084744A8D3E /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31FFC2C1322AF3620FFE4B04 /* RootTabView.swift */; };
 		1AF64685F0333C0438C89997 /* EqualizerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 366A4F77995DA9A401F048AA /* EqualizerEngine.swift */; };
 		231D3109696739B11EA9981D /* ArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A01EAA6B95F69CFEFA5E198 /* ArtworkView.swift */; };
+		370B35E096E193AE10C5DA9D /* YouTubeAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6529DD000194445FBAB85B56 /* YouTubeAuthService.swift */; };
 		3E7613AAABD9E975D23DE550 /* LyricShareCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0865AE10EEA32A095B05416 /* LyricShareCardView.swift */; };
 		5512B8D3E4C26C5D1A3A475C /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AD79954559ED34A1188D4EB /* OnboardingView.swift */; };
 		5E328B2E3983C547C9E16B42 /* SyncedVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD8E8F7463F85AD7A33827A /* SyncedVideoView.swift */; };
@@ -22,6 +23,7 @@
 		61E94E373477F6055172E7A3 /* StatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33E0BBD2512A4D52ADE7E55F /* StatsView.swift */; };
 		624DAC46417CC7774FED8A2F /* LyricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BEF4FA0DCF4C103CAAE6A89 /* LyricsService.swift */; };
 		64925138043F248D38D61399 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 449C5B2614AF850B325E6B99 /* SearchView.swift */; };
+		7A9FC6BDA50530F9336CE93E /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDA46AB8D1A2B0BE752311C0 /* KeychainStore.swift */; };
 		7AA4D4846012044DD3D9B480 /* WavySeekBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A9D8CB926EBEFE99D0E6BC5 /* WavySeekBar.swift */; };
 		829B46D94AF79417A9D6B3F5 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CE481063A096118A2D13E03 /* SettingsView.swift */; };
 		8E300E6F308B5FF25201B13D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 87959AC3B5701A21835A3315 /* Assets.xcassets */; };
@@ -64,6 +66,7 @@
 		4CE481063A096118A2D13E03 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		577C62797329617616BF3215 /* LyricsKaraokeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsKaraokeView.swift; sourceTree = "<group>"; };
 		5A35A3798896201E46D8681E /* SurMusicLoaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurMusicLoaderView.swift; sourceTree = "<group>"; };
+		6529DD000194445FBAB85B56 /* YouTubeAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeAuthService.swift; sourceTree = "<group>"; };
 		65D43FF15B136E3ADED8291D /* LastWaveOnlineService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LastWaveOnlineService.swift; sourceTree = "<group>"; };
 		667310324B51FF28FF33F12D /* MusicModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicModels.swift; sourceTree = "<group>"; };
 		697254E063FDBF58CC0802D5 /* VoiceSearchRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSearchRecognizer.swift; sourceTree = "<group>"; };
@@ -77,6 +80,7 @@
 		B1E1643EF99A8C2D5535BECC /* AudioPlayerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerEngine.swift; sourceTree = "<group>"; };
 		B69890D41280C5383DC33E76 /* SurMusicIOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SurMusicIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB593A8B584E6B7C3FA5F068 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		BDA46AB8D1A2B0BE752311C0 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		C6BE6FB0E700B1CED36C7C1B /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		CBE23AC4D7EDD85FEDA7A275 /* EqualizerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerSheet.swift; sourceTree = "<group>"; };
 		CF3C8688B7D242E207D8F522 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
@@ -167,12 +171,14 @@
 				9C6731046BB4AB633371D2D8 /* ChromeCollapse.swift */,
 				366A4F77995DA9A401F048AA /* EqualizerEngine.swift */,
 				84631558B5D61303C7EF8D25 /* JioSaavnService.swift */,
+				BDA46AB8D1A2B0BE752311C0 /* KeychainStore.swift */,
 				65D43FF15B136E3ADED8291D /* LastWaveOnlineService.swift */,
 				1BEF4FA0DCF4C103CAAE6A89 /* LyricsService.swift */,
 				7447FDD69BC73FB8CBEDA420 /* MusicLibraryStore.swift */,
 				373ADE2F2CECB649E6A1DA7F /* PlaybackDiagnostics.swift */,
 				6A62C0975FB42B83B35E93CD /* PlaylistImportService.swift */,
 				697254E063FDBF58CC0802D5 /* VoiceSearchRecognizer.swift */,
+				6529DD000194445FBAB85B56 /* YouTubeAuthService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -259,6 +265,7 @@
 				A9356AE5DADE52C3F4B71938 /* EqualizerSheet.swift in Sources */,
 				FD575C762948058CB74EA3CF /* HomeView.swift in Sources */,
 				D22CAE7072EA28EA213BD7AB /* JioSaavnService.swift in Sources */,
+				7A9FC6BDA50530F9336CE93E /* KeychainStore.swift in Sources */,
 				C726368EC27A662F140C7CBB /* LastWaveOnlineService.swift in Sources */,
 				E152E3DA4C104F96B5A478A2 /* LibraryView.swift in Sources */,
 				3E7613AAABD9E975D23DE550 /* LyricShareCardView.swift in Sources */,
@@ -281,6 +288,7 @@
 				5E328B2E3983C547C9E16B42 /* SyncedVideoView.swift in Sources */,
 				074E0EA6F0B46D187BE7FA7D /* VoiceSearchRecognizer.swift in Sources */,
 				7AA4D4846012044DD3D9B480 /* WavySeekBar.swift in Sources */,
+				370B35E096E193AE10C5DA9D /* YouTubeAuthService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

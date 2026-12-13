@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Online music search and stream resolution powered by LastWave-Desktop's InnerTube architecture.
 actor LastWaveOnlineService {
@@ -2220,15 +2221,26 @@ actor LastWaveOnlineService {
             "racyCheckOk": true
         ]
 
-        let endpoint = "\(Self.youtubeApi)/player?key=\(client.apiKey)&prettyPrint=false"
+        let endpoint = client.supportsAuthenticated
+            ? "\(Self.musicApi)/player?key=\(webApiKey)&prettyPrint=false"
+            : "\(Self.youtubeApi)/player?key=\(client.apiKey)&prettyPrint=false"
         return try await postJSON(
             endpoint: endpoint,
             body: body,
             clientName: client.name,
             clientId: client.clientId,
-            clientVersion: client.version,
-            userAgent: client.userAgent
+            clientVersion: client.supportsAuthenticated ? webClientVersion : client.version,
+            userAgent: client.userAgent,
+            useYouTubeAuth: client.supportsAuthenticated
         )
+    }
+
+    private func makeSapisidHash(sapisid: String, origin: String = musicOrigin) -> String {
+        let timestamp = Int(Date().timeIntervalSince1970)
+        let input = "\(timestamp) \(sapisid) \(origin)"
+        let digest = Insecure.SHA1.hash(data: Data(input.utf8))
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return "SAPISIDHASH \(timestamp)_\(hex)"
     }
 
     // MARK: - HTTP & Context Helpers
@@ -2252,7 +2264,8 @@ actor LastWaveOnlineService {
         clientName: String,
         clientId: String,
         clientVersion: String,
-        userAgent: String
+        userAgent: String,
+        useYouTubeAuth: Bool = false
     ) async throws -> [String: Any] {
         guard let url = URL(string: endpoint) else {
             throw OnlineError.invalidURL
@@ -2270,6 +2283,11 @@ actor LastWaveOnlineService {
         if clientName == "WEB_REMIX" {
             req.setValue(Self.musicOrigin, forHTTPHeaderField: "Origin")
             req.setValue("\(Self.musicOrigin)/", forHTTPHeaderField: "Referer")
+        }
+        if useYouTubeAuth, let cookie = authCookie, let sapisid = authSapisid, !cookie.isEmpty, !sapisid.isEmpty {
+            req.setValue(cookie, forHTTPHeaderField: "Cookie")
+            req.setValue(makeSapisidHash(sapisid: sapisid), forHTTPHeaderField: "Authorization")
+            req.setValue(Self.musicOrigin, forHTTPHeaderField: "X-Origin")
         }
         if let visitorData, !visitorData.isEmpty {
             req.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id")
