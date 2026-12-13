@@ -821,125 +821,191 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    private var pendingPlaybackStartTime: CFAbsoluteTime?
+    private var loggedFirstAudibleForCurrentTrack = false
+
+    private func applyLazyAudioMixIfNeeded(to item: AVPlayerItem, trackId: Track.ID) {
+        let needsDSP = EqualizerEngine.shared.isEnabled
+            || AppPreferences.shared.skipSilenceEnabled
+        guard needsDSP, item.audioMix == nil else { return }
+        let asset = item.asset
+        Task { @MainActor [weak self, weak item] in
+            guard let self, let item, self.currentTrack?.id == trackId else { return }
+            if let mix = await EqualizerEngine.shared.makeAudioMix(for: asset) {
+                if self.currentTrack?.id == trackId && item.audioMix == nil {
+                    item.audioMix = mix
+                }
+            }
+        }
+    }
+
+    private func startPreloadedStream(
+        _ preloaded: PreloadedStream,
+        track: Track,
+        videoId: String,
+        playStart: CFAbsoluteTime,
+        joinedInflight: Bool
+    ) {
+        let player = AVPlayer(playerItem: preloaded.item)
+        player.volume = self.targetPlayerVolume * self.incomingFadeMultiplier
+        player.automaticallyWaitsToMinimizeStalling = false
+
+        self.avPlayer = player
+        Task { [weak self] in
+            await self?.applyLoudnessNormalization(forVideoId: videoId)
+        }
+        self.attachAVPlayerObservers(to: player, item: preloaded.item)
+        let resumeAt = self.consumePendingResumeTime(for: track)
+        if resumeAt > 1.0 {
+            let cm = CMTime(seconds: resumeAt, preferredTimescale: 600)
+            player.seek(to: cm)
+            self.currentTime = resumeAt
+        }
+        player.playImmediately(atRate: self.playbackRate)
+
+        self.isLoadingStream = false
+        self.consecutiveStreamFailures = 0
+        PlaybackDiagnosticsStore.shared.clearBanner()
+        self.isPlaying = true
+        if preloaded.duration > 0 {
+            self.duration = preloaded.duration
+        }
+        self.updateNowPlayingInfo()
+        self.onTrackPlayed?(track)
+        self.applyLazyAudioMixIfNeeded(to: preloaded.item, trackId: track.id)
+
+        let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - playStart) * 1000)
+        let label = joinedInflight ? "joinedInflightPreload" : "preloadedItem"
+        print("[SurMusic Timing] \(label) start: \(elapsedMs)ms track=\"\(track.title)\"")
+    }
+
     private func startOnlinePlayback(of track: Track, videoId: String) {
+        let playStart = CFAbsoluteTimeGetCurrent()
+        pendingPlaybackStartTime = playStart
+        loggedFirstAudibleForCurrentTrack = false
+
         // Instant path: if AVPlayerItem was already pre-warmed, start immediately with zero resolve delay!
         if let preloaded = preloadedItems.removeValue(forKey: videoId) {
-            let player = AVPlayer(playerItem: preloaded.item)
-            player.volume = self.targetPlayerVolume * self.incomingFadeMultiplier
-            player.automaticallyWaitsToMinimizeStalling = false
-
-            self.avPlayer = player
-            Task { [weak self] in
-                await self?.applyLoudnessNormalization(forVideoId: videoId)
-            }
-            self.attachAVPlayerObservers(to: player, item: preloaded.item)
-            let resumeAt = self.consumePendingResumeTime(for: track)
-            if resumeAt > 1.0 {
-                let cm = CMTime(seconds: resumeAt, preferredTimescale: 600)
-                player.seek(to: cm)
-                self.currentTime = resumeAt
-            }
-            player.playImmediately(atRate: self.playbackRate)
-
-            self.isLoadingStream = false
-            self.isPlaying = true
-            if preloaded.duration > 0 {
-                self.duration = preloaded.duration
-            }
-            self.updateNowPlayingInfo()
-            self.onTrackPlayed?(track)
+            startPreloadedStream(preloaded, track: track, videoId: videoId, playStart: playStart, joinedInflight: false)
             return
         }
 
         isLoadingStream = true
         isPlaying = false
 
-        streamResolveTask = Task { [weak self] in
-            do {
-                let resolved = try await LastWaveOnlineService.shared.resolveStream(
-                    videoId: videoId,
-                    title: track.title,
-                    artist: track.artist,
-                    album: track.album,
-                    duration: track.duration
-                )
+        // Join in-flight preload task if this track is already resolving in the background
+        if let inflightTask = inflightPreloadTasks[videoId] {
+            streamResolveTask = Task { [weak self] in
+                if let preloaded = await inflightTask.value {
+                    guard !Task.isCancelled, let self, self.currentTrack?.id == track.id else { return }
+                    self.preloadedItems.removeValue(forKey: videoId)
+                    self.startPreloadedStream(preloaded, track: track, videoId: videoId, playStart: playStart, joinedInflight: true)
+                    return
+                }
                 guard !Task.isCancelled, let self, self.currentTrack?.id == track.id else { return }
+                await self.resolveAndStartOnlineStream(track: track, videoId: videoId, playStart: playStart)
+            }
+            return
+        }
 
-                let asset = AVURLAsset(
-                    url: resolved.url,
-                    options: ["AVURLAssetHTTPHeaderFieldsKey": resolved.headers]
-                )
-                let item = AVPlayerItem(asset: asset)
-                item.audioTimePitchAlgorithm = .spectral
-                item.preferredForwardBufferDuration = 2.5
-                item.audioMix = await EqualizerEngine.shared.makeAudioMix(for: asset)
-                let player = AVPlayer(playerItem: item)
-                await self.applyLoudnessNormalization(forVideoId: videoId)
-                player.volume = self.targetPlayerVolume * self.incomingFadeMultiplier
-                player.automaticallyWaitsToMinimizeStalling = false
+        streamResolveTask = Task { [weak self] in
+            guard let self else { return }
+            await self.resolveAndStartOnlineStream(track: track, videoId: videoId, playStart: playStart)
+        }
+    }
 
-                self.avPlayer = player
-                self.attachAVPlayerObservers(to: player, item: item)
-                let resumeAt = self.consumePendingResumeTime(for: track)
-                if resumeAt > 1.0 {
-                    let cm = CMTime(seconds: resumeAt, preferredTimescale: 600)
-                    await player.seek(to: cm)
-                    self.currentTime = resumeAt
+    private func resolveAndStartOnlineStream(
+        track: Track,
+        videoId: String,
+        playStart: CFAbsoluteTime
+    ) async {
+        do {
+            let resolveStart = CFAbsoluteTimeGetCurrent()
+            let resolved = try await LastWaveOnlineService.shared.resolveStream(
+                videoId: videoId,
+                title: track.title,
+                artist: track.artist,
+                album: track.album,
+                duration: track.duration
+            )
+            let resolveMs = Int((CFAbsoluteTimeGetCurrent() - resolveStart) * 1000)
+            guard !Task.isCancelled, self.currentTrack?.id == track.id else { return }
+
+            let asset = AVURLAsset(
+                url: resolved.url,
+                options: ["AVURLAssetHTTPHeaderFieldsKey": resolved.headers]
+            )
+            let item = AVPlayerItem(asset: asset)
+            item.audioTimePitchAlgorithm = .spectral
+            item.preferredForwardBufferDuration = 2.5
+            print("[SurMusic Timing] coldResolve start: resolveStream=\(resolveMs)ms track=\"\(track.title)\"")
+            let player = AVPlayer(playerItem: item)
+            await self.applyLoudnessNormalization(forVideoId: videoId)
+            player.volume = self.targetPlayerVolume * self.incomingFadeMultiplier
+            player.automaticallyWaitsToMinimizeStalling = false
+
+            self.avPlayer = player
+            self.attachAVPlayerObservers(to: player, item: item)
+            let resumeAt = self.consumePendingResumeTime(for: track)
+            if resumeAt > 1.0 {
+                let cm = CMTime(seconds: resumeAt, preferredTimescale: 600)
+                await player.seek(to: cm)
+                self.currentTime = resumeAt
+            }
+            player.playImmediately(atRate: self.playbackRate)
+
+            self.isLoadingStream = false
+            self.consecutiveStreamFailures = 0
+            PlaybackDiagnosticsStore.shared.clearBanner()
+            self.isPlaying = true
+            self.updateNowPlayingInfo()
+            self.onTrackPlayed?(track)
+            self.applyLazyAudioMixIfNeeded(to: item, trackId: track.id)
+
+            if let loadedDuration = try? await asset.load(.duration) {
+                var secs = CMTimeGetSeconds(loadedDuration)
+                if let audioTrack = try? await asset.loadTracks(withMediaType: .audio).first,
+                   let timeRange = try? await audioTrack.load(.timeRange) {
+                    let trackSecs = CMTimeGetSeconds(timeRange.duration)
+                    if trackSecs.isFinite && trackSecs > 10 && abs(trackSecs - track.duration) < abs(secs - track.duration) {
+                        secs = trackSecs
+                    }
                 }
-                player.playImmediately(atRate: self.playbackRate)
-
-                self.consecutiveStreamFailures = 0
-                PlaybackDiagnosticsStore.shared.clearBanner()
-                self.isPlaying = true
-                self.updateNowPlayingInfo()
-                self.onTrackPlayed?(track)
-
-                if let loadedDuration = try? await asset.load(.duration) {
-                    var secs = CMTimeGetSeconds(loadedDuration)
-                    if let audioTrack = try? await asset.loadTracks(withMediaType: .audio).first,
-                       let timeRange = try? await audioTrack.load(.timeRange) {
-                        let trackSecs = CMTimeGetSeconds(timeRange.duration)
-                        if trackSecs.isFinite && trackSecs > 10 && abs(trackSecs - track.duration) < abs(secs - track.duration) {
-                            secs = trackSecs
-                        }
-                    }
-                    let isSuspiciouslyLong = track.duration > 30 && secs > track.duration * 1.35
-                    if secs.isFinite && secs > 0, !isSuspiciouslyLong, self.currentTrack?.id == track.id {
-                        self.duration = secs
-                        self.updateNowPlayingInfo()
-                    }
+                let isSuspiciouslyLong = track.duration > 30 && secs > track.duration * 1.35
+                if secs.isFinite && secs > 0, !isSuspiciouslyLong, self.currentTrack?.id == track.id {
+                    self.duration = secs
+                    self.updateNowPlayingInfo()
                 }
-            } catch {
-                guard !Task.isCancelled, let self else { return }
-                self.isLoadingStream = false
-                self.isPlaying = false
-                let kind: PlaybackFailureKind = {
-                    if let oe = error as? LastWaveOnlineService.OnlineError {
-                        return oe.failureKind
-                    }
-                    return PlaybackFailureKind.classify(error: error)
-                }()
-                PlaybackDiagnosticsStore.shared.showFailure(
-                    trackTitle: track.title,
-                    videoId: videoId,
-                    kind: kind,
-                    detail: error.localizedDescription
-                )
-                self.onPlaybackError?("Could not stream \"\(track.title)\": \(error.localizedDescription)")
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            self.isLoadingStream = false
+            self.isPlaying = false
+            let kind: PlaybackFailureKind = {
+                if let oe = error as? LastWaveOnlineService.OnlineError {
+                    return oe.failureKind
+                }
+                return PlaybackFailureKind.classify(error: error)
+            }()
+            PlaybackDiagnosticsStore.shared.showFailure(
+                trackTitle: track.title,
+                videoId: videoId,
+                kind: kind,
+                detail: error.localizedDescription
+            )
+            self.onPlaybackError?("Could not stream \"\(track.title)\": \(error.localizedDescription)")
 
-                // Auto-skip to the next queue item if available (capped at 3 consecutive failures)
-                self.consecutiveStreamFailures += 1
-                let hasNextInQueue = !self.upNext.isEmpty
-                if hasNextInQueue && self.consecutiveStreamFailures < 3 {
-                    let failedTrackId = track.id
-                    Task { @MainActor [weak self] in
-                        try? await Task.sleep(nanoseconds: 1_800_000_000)
-                        guard let self,
-                              self.currentTrack?.id == failedTrackId,
-                              !self.isPlaying,
-                              !self.isLoadingStream else { return }
-                        self.playNext()
-                    }
+            self.consecutiveStreamFailures += 1
+            let hasNextInQueue = !self.upNext.isEmpty
+            if hasNextInQueue && self.consecutiveStreamFailures < 3 {
+                let failedTrackId = track.id
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 1_800_000_000)
+                    guard let self,
+                          self.currentTrack?.id == failedTrackId,
+                          !self.isPlaying,
+                          !self.isLoadingStream else { return }
+                    self.playNext()
                 }
             }
         }
