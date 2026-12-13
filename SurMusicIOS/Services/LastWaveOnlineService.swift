@@ -189,6 +189,8 @@ actor LastWaveOnlineService {
         return URLSession(configuration: config)
     }()
     private var configFetched = false
+    private var lastConfigBootstrapAt: Date?
+    private let configBootstrapCooldown: TimeInterval = 45
 
     private struct CachedStream {
         let url: URL
@@ -243,7 +245,16 @@ actor LastWaveOnlineService {
     // MARK: - Config
 
     private func ensureConfig(force: Bool = false) async {
-        guard force || !configFetched else { return }
+        let now = Date()
+        if !force && configFetched && visitorData != nil {
+            return
+        }
+        if let last = lastConfigBootstrapAt, now.timeIntervalSince(last) < configBootstrapCooldown {
+            if visitorData != nil || !force {
+                return
+            }
+        }
+        lastConfigBootstrapAt = now
         configFetched = true
 
         guard let url = URL(string: Self.musicOrigin) else { return }
@@ -252,19 +263,30 @@ actor LastWaveOnlineService {
         req.setValue(Self.webUserAgent, forHTTPHeaderField: "User-Agent")
         req.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
 
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let html = String(data: data, encoding: .utf8) else {
-            return
+        if let (data, _) = try? await apiSession.data(for: req),
+           let html = String(data: data, encoding: .utf8) {
+            if let key = Self.extractRegex(#""INNERTUBE_API_KEY"\s*:\s*"([^"]+)""#, in: html) {
+                webApiKey = key
+            }
+            if let ver = Self.extractRegex(#""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#, in: html) {
+                webClientVersion = ver
+            }
+            if let vd = Self.extractRegex(#""VISITOR_DATA"\s*:\s*"([^"]+)""#, in: html) {
+                visitorData = vd
+            }
         }
 
-        if let key = Self.extractRegex(#""INNERTUBE_API_KEY"\s*:\s*"([^"]+)""#, in: html) {
-            webApiKey = key
-        }
-        if let ver = Self.extractRegex(#""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#, in: html) {
-            webClientVersion = ver
-        }
-        if let vd = Self.extractRegex(#""VISITOR_DATA"\s*:\s*"([^"]+)""#, in: html) {
-            visitorData = vd
+        // Secondary visitorData bootstrap from sw.js_data if HTML didn't expose VISITOR_DATA
+        if visitorData == nil || (visitorData ?? "").isEmpty,
+           let swURL = URL(string: "\(Self.musicOrigin)/sw.js_data") {
+            var swReq = URLRequest(url: swURL)
+            swReq.timeoutInterval = 8
+            swReq.setValue(Self.webUserAgent, forHTTPHeaderField: "User-Agent")
+            if let (data, _) = try? await apiSession.data(for: swReq),
+               let text = String(data: data, encoding: .utf8),
+               let vd = Self.extractRegex(#""(Cg[A-Za-z0-9%_\-+=]{16,})""#, in: text) {
+                visitorData = vd
+            }
         }
     }
 
@@ -2050,15 +2072,36 @@ actor LastWaveOnlineService {
             req.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id")
         }
 
-        let (data, response) = try await apiSession.data(for: req)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw OnlineError.httpError(http.statusCode, "InnerTube HTTP \(http.statusCode)")
+        let maxRateLimitRetries = 2
+        var lastHTTPStatus = 0
+
+        for attempt in 0...maxRateLimitRetries {
+            let (data, response) = try await apiSession.data(for: req)
+            if let http = response as? HTTPURLResponse {
+                lastHTTPStatus = http.statusCode
+                if http.statusCode == 429 && attempt < maxRateLimitRetries {
+                    let retryAfter = http.value(forHTTPHeaderField: "Retry-After")
+                        .flatMap(Double.init)
+                        .map { min(max($0, 0.5), 6.0) }
+                    let baseDelay = retryAfter ?? (0.6 * pow(2.0, Double(attempt)))
+                    let jitter = Double.random(in: 0.05...0.45)
+                    let sleepNs = UInt64((baseDelay + jitter) * 1_000_000_000)
+                    try? await Task.sleep(nanoseconds: sleepNs)
+                    try Task.checkCancellation()
+                    continue
+                }
+                if !(200...299).contains(http.statusCode) {
+                    throw OnlineError.httpError(http.statusCode, "InnerTube HTTP \(http.statusCode)")
+                }
+            }
+
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw OnlineError.networkError("Invalid JSON response from InnerTube.")
+            }
+            return json
         }
 
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw OnlineError.networkError("Invalid JSON response from InnerTube.")
-        }
-        return json
+        throw OnlineError.httpError(lastHTTPStatus == 0 ? 429 : lastHTTPStatus, "Rate limited after retries")
     }
 
     // MARK: - JSON Parsing
