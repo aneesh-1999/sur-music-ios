@@ -15,8 +15,11 @@
 		1728C6BF780A9084744A8D3E /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31FFC2C1322AF3620FFE4B04 /* RootTabView.swift */; };
 		1AF64685F0333C0438C89997 /* EqualizerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 366A4F77995DA9A401F048AA /* EqualizerEngine.swift */; };
 		231D3109696739B11EA9981D /* ArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A01EAA6B95F69CFEFA5E198 /* ArtworkView.swift */; };
+		2D88823AB298322274D144A4 /* SurMusicWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E88191EEE74FD3041C271A17 /* SurMusicWidget.swift */; };
+		35097C56B0761D7256E0822C /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A725F7D2012725DFD8D1BA6 /* WidgetBridge.swift */; };
 		370B35E096E193AE10C5DA9D /* YouTubeAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6529DD000194445FBAB85B56 /* YouTubeAuthService.swift */; };
 		3E7613AAABD9E975D23DE550 /* LyricShareCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0865AE10EEA32A095B05416 /* LyricShareCardView.swift */; };
+		4E94439DABDF924D878584D4 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF06FAE32FEEED7EECEC9640 /* WidgetSnapshot.swift */; };
 		5512B8D3E4C26C5D1A3A475C /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AD79954559ED34A1188D4EB /* OnboardingView.swift */; };
 		5E328B2E3983C547C9E16B42 /* SyncedVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD8E8F7463F85AD7A33827A /* SyncedVideoView.swift */; };
 		5FF2A58D61A6AFBC55C807E3 /* MusicLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7447FDD69BC73FB8CBEDA420 /* MusicLibraryStore.swift */; };
@@ -24,6 +27,7 @@
 		624DAC46417CC7774FED8A2F /* LyricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BEF4FA0DCF4C103CAAE6A89 /* LyricsService.swift */; };
 		6262C1BDA536477D2834720D /* LocalTimePitchPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FDEFC1CF848418AE50C352F /* LocalTimePitchPlayer.swift */; };
 		64925138043F248D38D61399 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 449C5B2614AF850B325E6B99 /* SearchView.swift */; };
+		67B15CB3035987576DC78967 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF06FAE32FEEED7EECEC9640 /* WidgetSnapshot.swift */; };
 		7A9FC6BDA50530F9336CE93E /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDA46AB8D1A2B0BE752311C0 /* KeychainStore.swift */; };
 		7AA4D4846012044DD3D9B480 /* WavySeekBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A9D8CB926EBEFE99D0E6BC5 /* WavySeekBar.swift */; };
 		829B46D94AF79417A9D6B3F5 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CE481063A096118A2D13E03 /* SettingsView.swift */; };
@@ -46,9 +50,34 @@
 		EC334731C3DDE823BB529267 /* AppPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 102A34F528E4FB8E1297EAFC /* AppPreferences.swift */; };
 		ECAAA543EE1C3506ACB2EE31 /* ChromeCollapse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C6731046BB4AB633371D2D8 /* ChromeCollapse.swift */; };
 		ED8C46B3F659786804CD28A1 /* MusicModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 667310324B51FF28FF33F12D /* MusicModels.swift */; };
+		ED997EE8A1231A7D8F73567E /* SurMusicWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F462E441525985EA57AE126D /* SurMusicWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		F6D5234760DDDBF27F57988C /* CanvasService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AF38CDEA843B2BE50CD5C72 /* CanvasService.swift */; };
 		FD575C762948058CB74EA3CF /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF5F403902913F501FA00339 /* HomeView.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		DBCEBD9CDD05808291200E89 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C5E15F7157A3826BEF44EFE2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 56BE2A22A7A6DDEB78527A52;
+			remoteInfo = SurMusicWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		771317B9D202CEE362E88B51 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				ED997EE8A1231A7D8F73567E /* SurMusicWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		0377A4322074B3AB60E707D0 /* ArtworkPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkPalette.swift; sourceTree = "<group>"; };
@@ -74,9 +103,11 @@
 		697254E063FDBF58CC0802D5 /* VoiceSearchRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSearchRecognizer.swift; sourceTree = "<group>"; };
 		6A62C0975FB42B83B35E93CD /* PlaylistImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistImportService.swift; sourceTree = "<group>"; };
 		6AD79954559ED34A1188D4EB /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		726BF401149594B9D34AA014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		7447FDD69BC73FB8CBEDA420 /* MusicLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicLibraryStore.swift; sourceTree = "<group>"; };
 		84631558B5D61303C7EF8D25 /* JioSaavnService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JioSaavnService.swift; sourceTree = "<group>"; };
 		87959AC3B5701A21835A3315 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9A725F7D2012725DFD8D1BA6 /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
 		9C6731046BB4AB633371D2D8 /* ChromeCollapse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeCollapse.swift; sourceTree = "<group>"; };
 		A0865AE10EEA32A095B05416 /* LyricShareCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricShareCardView.swift; sourceTree = "<group>"; };
 		B1E1643EF99A8C2D5535BECC /* AudioPlayerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerEngine.swift; sourceTree = "<group>"; };
@@ -87,12 +118,15 @@
 		CBE23AC4D7EDD85FEDA7A275 /* EqualizerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerSheet.swift; sourceTree = "<group>"; };
 		CF3C8688B7D242E207D8F522 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		D239DB74F86D545D75B5009D /* MiniPlayerPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerPill.swift; sourceTree = "<group>"; };
+		DF06FAE32FEEED7EECEC9640 /* WidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshot.swift; sourceTree = "<group>"; };
 		E1727C5A27D2957DCA73DB0B /* ScrollCollapseModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollCollapseModel.swift; sourceTree = "<group>"; };
 		E60D9FBA854AD93343DC1CAA /* ArtistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistDetailView.swift; sourceTree = "<group>"; };
+		E88191EEE74FD3041C271A17 /* SurMusicWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurMusicWidget.swift; sourceTree = "<group>"; };
 		E9BB4293195678CB51B0213D /* CanvasMotionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasMotionView.swift; sourceTree = "<group>"; };
 		EFC12341EC1082B26F88D90C /* banner.jpeg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = banner.jpeg; sourceTree = "<group>"; };
 		EFD8E8F7463F85AD7A33827A /* SyncedVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncedVideoView.swift; sourceTree = "<group>"; };
 		EFFE43A56F443A875D83D58F /* SurMusicIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurMusicIOSApp.swift; sourceTree = "<group>"; };
+		F462E441525985EA57AE126D /* SurMusicWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SurMusicWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FF5F403902913F501FA00339 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -101,6 +135,7 @@
 			isa = PBXGroup;
 			children = (
 				B69890D41280C5383DC33E76 /* SurMusicIOS.app */,
+				F462E441525985EA57AE126D /* SurMusicWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -111,6 +146,15 @@
 				667310324B51FF28FF33F12D /* MusicModels.swift */,
 			);
 			path = Models;
+			sourceTree = "<group>";
+		};
+		4C01F029B397DCB026C882D9 /* SurMusicWidget */ = {
+			isa = PBXGroup;
+			children = (
+				726BF401149594B9D34AA014 /* Info.plist */,
+				E88191EEE74FD3041C271A17 /* SurMusicWidget.swift */,
+			);
+			path = SurMusicWidget;
 			sourceTree = "<group>";
 		};
 		6B5CC328FFE4500C0135E465 /* Views */ = {
@@ -141,10 +185,20 @@
 			path = Views;
 			sourceTree = "<group>";
 		};
+		7F56130CB7286E1414DE1B5B /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				DF06FAE32FEEED7EECEC9640 /* WidgetSnapshot.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
 		91521F4C32EBE8382A686579 = {
 			isa = PBXGroup;
 			children = (
+				7F56130CB7286E1414DE1B5B /* Shared */,
 				9C57881C22201A751B6673D1 /* SurMusicIOS */,
+				4C01F029B397DCB026C882D9 /* SurMusicWidget */,
 				150F059544A1082660C48581 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -181,6 +235,7 @@
 				373ADE2F2CECB649E6A1DA7F /* PlaybackDiagnostics.swift */,
 				6A62C0975FB42B83B35E93CD /* PlaylistImportService.swift */,
 				697254E063FDBF58CC0802D5 /* VoiceSearchRecognizer.swift */,
+				9A725F7D2012725DFD8D1BA6 /* WidgetBridge.swift */,
 				6529DD000194445FBAB85B56 /* YouTubeAuthService.swift */,
 			);
 			path = Services;
@@ -195,10 +250,12 @@
 			buildPhases = (
 				CAB871F89124D3191E4365B8 /* Sources */,
 				2F7FC4C55515B18C1B267BDF /* Resources */,
+				771317B9D202CEE362E88B51 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				9C77B9982AFBAC9FBAAC6C4E /* PBXTargetDependency */,
 			);
 			name = SurMusicIOS;
 			packageProductDependencies = (
@@ -206,6 +263,23 @@
 			productName = SurMusicIOS;
 			productReference = B69890D41280C5383DC33E76 /* SurMusicIOS.app */;
 			productType = "com.apple.product-type.application";
+		};
+		56BE2A22A7A6DDEB78527A52 /* SurMusicWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C2CF8390CED76807E50330FD /* Build configuration list for PBXNativeTarget "SurMusicWidget" */;
+			buildPhases = (
+				98B549B84EA892149AC15FDB /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SurMusicWidget;
+			packageProductDependencies = (
+			);
+			productName = SurMusicWidget;
+			productReference = F462E441525985EA57AE126D /* SurMusicWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -233,6 +307,7 @@
 			projectRoot = "";
 			targets = (
 				04832DEBBD054040440A6A35 /* SurMusicIOS */,
+				56BE2A22A7A6DDEB78527A52 /* SurMusicWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -250,6 +325,15 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		98B549B84EA892149AC15FDB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2D88823AB298322274D144A4 /* SurMusicWidget.swift in Sources */,
+				4E94439DABDF924D878584D4 /* WidgetSnapshot.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		CAB871F89124D3191E4365B8 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -292,11 +376,21 @@
 				5E328B2E3983C547C9E16B42 /* SyncedVideoView.swift in Sources */,
 				074E0EA6F0B46D187BE7FA7D /* VoiceSearchRecognizer.swift in Sources */,
 				7AA4D4846012044DD3D9B480 /* WavySeekBar.swift in Sources */,
+				35097C56B0761D7256E0822C /* WidgetBridge.swift in Sources */,
+				67B15CB3035987576DC78967 /* WidgetSnapshot.swift in Sources */,
 				370B35E096E193AE10C5DA9D /* YouTubeAuthService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		9C77B9982AFBAC9FBAAC6C4E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 56BE2A22A7A6DDEB78527A52 /* SurMusicWidget */;
+			targetProxy = DBCEBD9CDD05808291200E89 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		67553E569D4F6E3E05DEB766 /* Debug */ = {
@@ -366,6 +460,25 @@
 			};
 			name = Debug;
 		};
+		6F2C00F500A5196D059AC4E5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SurMusicWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.aneesh.SurMusic.Widget;
+				PRODUCT_NAME = SurMusicWidget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		8A9DF8440CDB5BD44BA29E68 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -384,6 +497,25 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.aneesh.SurMusic;
 				PRODUCT_NAME = SurMusicIOS;
 				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		8BECCC460D8D54C335EA3719 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SurMusicWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.aneesh.SurMusic.Widget;
+				PRODUCT_NAME = SurMusicWidget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -487,6 +619,15 @@
 			buildConfigurations = (
 				E2ED456F1D8A8853BEC42C1E /* Debug */,
 				8A9DF8440CDB5BD44BA29E68 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C2CF8390CED76807E50330FD /* Build configuration list for PBXNativeTarget "SurMusicWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6F2C00F500A5196D059AC4E5 /* Debug */,
+				8BECCC460D8D54C335EA3719 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

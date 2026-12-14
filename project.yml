@@ -23,6 +23,7 @@ targets:
       - path: SurMusicIOS
         excludes:
           - "App Screen/**"
+      - path: Shared
     info:
       path: SurMusicIOS/Info.plist
       properties:
@@ -36,6 +37,10 @@ targets:
         NSMicrophoneUsageDescription: Sur Music uses the microphone so you can search for songs and artists with your voice.
         NSSpeechRecognitionUsageDescription: Sur Music uses speech recognition to transcribe voice searches into song and artist queries.
         UIApplicationSupportsIndirectInputEvents: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.aneesh.SurMusic
+            CFBundleURLSchemes:
+              - surmusic
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -49,5 +54,29 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_KEY_CFBundleDisplayName: "Sur Music"
         GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - target: SurMusicWidget
     scheme:
       gatherCoverageData: false
+
+  SurMusicWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SurMusicWidget
+      - path: Shared
+    info:
+      path: SurMusicWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Sur Music Widgets
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.aneesh.SurMusic.Widget
+        PRODUCT_NAME: SurMusicWidget
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
