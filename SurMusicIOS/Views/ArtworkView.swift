@@ -27,16 +27,19 @@ extension Color {
 enum Haptics {
     @MainActor
     static func light() {
+        guard AppPreferences.shared.hapticsEnabled else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     @MainActor
     static func medium() {
+        guard AppPreferences.shared.hapticsEnabled else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
     @MainActor
     static func selection() {
+        guard AppPreferences.shared.hapticsEnabled else { return }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 }

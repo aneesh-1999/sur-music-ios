@@ -29,12 +29,18 @@ enum SurTokens {
         @MainActor static var accent: Color { Color.surAccent }
         @MainActor static var surfaceBase: Color { Color.surSurfaceBackground }
 
-        static func surfaceElevated(_ scheme: ColorScheme) -> Color {
-            scheme == .dark ? Color.white.opacity(0.075) : Color.black.opacity(0.045)
+        @MainActor static func surfaceElevated(_ scheme: ColorScheme) -> Color {
+            if scheme == .dark && AppPreferences.shared.surfaceStyle == .plainBlack {
+                return Color.white.opacity(0.055)
+            }
+            return scheme == .dark ? Color.white.opacity(0.075) : Color.black.opacity(0.045)
         }
 
-        static func surfaceSubtle(_ scheme: ColorScheme) -> Color {
-            scheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.03)
+        @MainActor static func surfaceSubtle(_ scheme: ColorScheme) -> Color {
+            if scheme == .dark && AppPreferences.shared.surfaceStyle == .plainBlack {
+                return Color.white.opacity(0.035)
+            }
+            return scheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.03)
         }
 
         static func stroke(_ scheme: ColorScheme) -> Color {
@@ -57,31 +63,39 @@ enum SurTokens {
 struct SurAmbientPaletteBackground: View {
     let palette: ArtworkPalette
     @Environment(\.colorScheme) private var colorScheme
+    @State private var preferences = AppPreferences.shared
 
     var body: some View {
+        let isPureBlack = preferences.surfaceStyle == .plainBlack
+        let primaryOpacity: Double = isPureBlack ? 0.08 : (colorScheme == .dark ? 0.22 : 0.12)
+        let secondaryOpacity: Double = isPureBlack ? 0.03 : (colorScheme == .dark ? 0.09 : 0.04)
+        let tertiaryOpacity: Double = isPureBlack ? 0.04 : (colorScheme == .dark ? 0.10 : 0.05)
+
         ZStack {
             SurTokens.Colors.surfaceBase
 
-            RadialGradient(
-                colors: [
-                    palette.primary.opacity(colorScheme == .dark ? 0.22 : 0.12),
-                    palette.secondary.opacity(colorScheme == .dark ? 0.09 : 0.04),
-                    .clear
-                ],
-                center: .topLeading,
-                startRadius: 20,
-                endRadius: 480
-            )
+            if preferences.artworkThemingEnabled {
+                RadialGradient(
+                    colors: [
+                        palette.primary.opacity(primaryOpacity),
+                        palette.secondary.opacity(secondaryOpacity),
+                        .clear
+                    ],
+                    center: .topLeading,
+                    startRadius: 20,
+                    endRadius: 480
+                )
 
-            RadialGradient(
-                colors: [
-                    palette.tertiary.opacity(colorScheme == .dark ? 0.10 : 0.05),
-                    .clear
-                ],
-                center: .topTrailing,
-                startRadius: 10,
-                endRadius: 360
-            )
+                RadialGradient(
+                    colors: [
+                        palette.tertiary.opacity(tertiaryOpacity),
+                        .clear
+                    ],
+                    center: .topTrailing,
+                    startRadius: 10,
+                    endRadius: 360
+                )
+            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

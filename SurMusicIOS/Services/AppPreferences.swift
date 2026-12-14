@@ -8,6 +8,8 @@ enum AccentTheme: String, CaseIterable, Identifiable, Sendable {
     case sunsetCoral = "Sunset Coral"
     case cobaltBlue = "Cobalt Blue"
     case crimson = "Crimson"
+    case emeraldMint = "Emerald Mint"
+    case amberGold = "Amber Gold"
 
     var id: String { rawValue }
 
@@ -18,6 +20,8 @@ enum AccentTheme: String, CaseIterable, Identifiable, Sendable {
         case .sunsetCoral: return Color(red: 255 / 255, green: 107 / 255, blue: 53 / 255)
         case .cobaltBlue: return Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)
         case .crimson: return Color(red: 250 / 255, green: 36 / 255, blue: 60 / 255)
+        case .emeraldMint: return Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255)
+        case .amberGold: return Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255)
         }
     }
 }
@@ -30,6 +34,13 @@ enum AppSurfaceStyle: String, CaseIterable, Identifiable, Sendable {
     case light = "Light"
 
     var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .plainBlack: return "Pure Black"
+        default: return rawValue
+        }
+    }
 
     var colorScheme: ColorScheme? {
         switch self {
@@ -119,6 +130,8 @@ final class AppPreferences {
         static let customVideoIDs = "surmusic.customVideoIDs"
         static let userAvatarData = "surmusic.userAvatarData"
         static let wavySeekBarEnabled = "surmusic.wavySeekBarEnabled"
+        static let artworkThemingEnabled = "surmusic.artworkThemingEnabled"
+        static let hapticsEnabled = "surmusic.hapticsEnabled"
     }
 
     var wavySeekBarEnabled: Bool {
@@ -226,6 +239,18 @@ final class AppPreferences {
     var surfaceStyle: AppSurfaceStyle {
         didSet {
             UserDefaults.standard.set(surfaceStyle.rawValue, forKey: Keys.surfaceStyle)
+        }
+    }
+
+    var artworkThemingEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(artworkThemingEnabled, forKey: Keys.artworkThemingEnabled)
+        }
+    }
+
+    var hapticsEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(hapticsEnabled, forKey: Keys.hapticsEnabled)
         }
     }
 
@@ -407,5 +432,15 @@ final class AppPreferences {
         self.customVideoIDs = UserDefaults.standard.dictionary(forKey: Keys.customVideoIDs) as? [String: String] ?? [:]
         self.userAvatarData = UserDefaults.standard.data(forKey: Keys.userAvatarData)
         self.wavySeekBarEnabled = UserDefaults.standard.bool(forKey: Keys.wavySeekBarEnabled)
+        if UserDefaults.standard.object(forKey: Keys.artworkThemingEnabled) != nil {
+            self.artworkThemingEnabled = UserDefaults.standard.bool(forKey: Keys.artworkThemingEnabled)
+        } else {
+            self.artworkThemingEnabled = true
+        }
+        if UserDefaults.standard.object(forKey: Keys.hapticsEnabled) != nil {
+            self.hapticsEnabled = UserDefaults.standard.bool(forKey: Keys.hapticsEnabled)
+        } else {
+            self.hapticsEnabled = true
+        }
     }
 }

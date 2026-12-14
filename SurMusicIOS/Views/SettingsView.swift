@@ -160,7 +160,7 @@ struct SettingsView: View {
                                                     }
                                                 }
 
-                                                Text(style.rawValue)
+                                                Text(style.displayName)
                                                     .font(.caption2.weight(active ? .bold : .medium))
                                                     .foregroundStyle(active ? Color.surAccent : .secondary)
                                             }
@@ -204,7 +204,36 @@ struct SettingsView: View {
                                 }
                             }
                             .padding(.horizontal, 16)
-                            .padding(.bottom, 12)
+                            .padding(.bottom, 4)
+
+                            Divider().padding(.horizontal, 16)
+
+                            Toggle(isOn: $preferences.artworkThemingEnabled) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Artwork-Based Theming")
+                                        .font(.subheadline.weight(.medium))
+                                    Text("Tint backgrounds from the active track's artwork")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .tint(Color.surAccent)
+                            .padding(.horizontal, 16)
+
+                            Divider().padding(.horizontal, 16)
+
+                            Toggle(isOn: $preferences.hapticsEnabled) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Haptic Feedback")
+                                        .font(.subheadline.weight(.medium))
+                                    Text("Tactile feedback on taps, scrubbing, and controls")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .tint(Color.surAccent)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 4)
 
                             Divider().padding(.horizontal, 16)
 
