@@ -388,6 +388,17 @@ struct SettingsView: View {
                                     }
                                     Spacer()
                                     if ytAuth.isSignedIn {
+                                        Button(ytAuth.isSyncing ? "Syncing..." : "Sync") {
+                                            Haptics.light()
+                                            Task { await ytAuth.syncYouTubeMusic(into: library) }
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Color.surAccent, in: Capsule())
+                                        .disabled(ytAuth.isSyncing)
+
                                         Button("Sign Out") {
                                             Haptics.selection()
                                             ytAuth.signOut()
