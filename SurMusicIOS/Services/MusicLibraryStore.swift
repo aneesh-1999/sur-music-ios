@@ -273,7 +273,13 @@ final class MusicLibraryStore {
         defer { activeDownloads.remove(videoId) }
 
         do {
-            let resolved = try await LastWaveOnlineService.shared.resolveStream(videoId: videoId)
+            let resolved = try await LastWaveOnlineService.shared.resolveStream(
+                videoId: videoId,
+                title: track.title,
+                artist: track.artist,
+                album: track.album,
+                duration: track.duration
+            )
             var req = URLRequest(url: resolved.url)
             req.timeoutInterval = 120
             for (k, v) in resolved.headers {
@@ -296,6 +302,9 @@ final class MusicLibraryStore {
                 fetchedArtworkData = try? await URLSession.shared.data(from: artURL).0
             }
 
+            await embedMP4Metadata(at: destination, track: saved, artworkData: fetchedArtworkData)
+            await saveSidecarLRC(for: saved, videoId: videoId)
+
             if let idx = tracks.firstIndex(where: { $0.id == saved.id }) {
                 tracks[idx].localFileURL = destination
                 tracks[idx].wasDownloaded = true
@@ -309,10 +318,78 @@ final class MusicLibraryStore {
         }
     }
 
+    private func embedMP4Metadata(at fileURL: URL, track: Track, artworkData: Data?) async {
+        let asset = AVURLAsset(url: fileURL)
+        guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
+            return
+        }
+        let taggedTemp = fileURL.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).m4a")
+        var items: [AVMetadataItem] = []
+
+        func makeItem(_ identifier: AVMetadataIdentifier, value: Any) -> AVMetadataItem {
+            let item = AVMutableMetadataItem()
+            item.identifier = identifier
+            item.value = value as? (NSCopying & NSObjectProtocol)
+            return item
+        }
+
+        items.append(makeItem(.commonIdentifierTitle, value: track.title))
+        items.append(makeItem(.commonIdentifierArtist, value: track.artist))
+        if !track.album.isEmpty {
+            items.append(makeItem(.commonIdentifierAlbumName, value: track.album))
+        }
+        if let artworkData {
+            items.append(makeItem(.commonIdentifierArtwork, value: artworkData as NSData))
+        }
+
+        export.metadata = items
+        export.outputURL = taggedTemp
+        export.outputFileType = .m4a
+        await export.export()
+
+        if export.status == .completed, FileManager.default.fileExists(atPath: taggedTemp.path) {
+            try? FileManager.default.removeItem(at: fileURL)
+            try? FileManager.default.moveItem(at: taggedTemp, to: fileURL)
+        } else {
+            try? FileManager.default.removeItem(at: taggedTemp)
+        }
+    }
+
+    private func saveSidecarLRC(for track: Track, videoId: String) async {
+        guard let lyrics = await LyricsService.shared.fetchLyrics(
+            title: track.title,
+            artist: track.artist,
+            duration: track.duration
+        ), !lyrics.lines.isEmpty else {
+            return
+        }
+
+        var lrcLines: [String] = [
+            "[ti:\(track.title)]",
+            "[ar:\(track.artist)]"
+        ]
+        if !track.album.isEmpty {
+            lrcLines.append("[al:\(track.album)]")
+        }
+        for line in lyrics.lines {
+            if let t = line.time {
+                let mins = Int(t) / 60
+                let secs = t - Double(mins * 60)
+                lrcLines.append(String(format: "[%02d:%05.2f]%@", mins, secs, line.text))
+            } else {
+                lrcLines.append(line.text)
+            }
+        }
+        let lrcURL = downloadsDirectory.appendingPathComponent("\(videoId).lrc")
+        try? lrcLines.joined(separator: "\n").write(to: lrcURL, atomically: true, encoding: .utf8)
+    }
+
     func removeDownload(trackID: UUID) {
         guard let idx = tracks.firstIndex(where: { $0.id == trackID }) else { return }
         if let localURL = tracks[idx].localFileURL {
             try? FileManager.default.removeItem(at: localURL)
+            let lrcURL = localURL.deletingPathExtension().appendingPathExtension("lrc")
+            try? FileManager.default.removeItem(at: lrcURL)
         }
         tracks[idx].localFileURL = nil
         save()
