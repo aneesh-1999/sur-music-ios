@@ -54,6 +54,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_KEY_CFBundleDisplayName: "Sur Music"
         GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: SurMusicIOS/SurMusicIOS.entitlements
     dependencies:
       - target: SurMusicWidget
     scheme:
@@ -79,4 +80,5 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.aneesh.SurMusic.Widget
         PRODUCT_NAME: SurMusicWidget
         GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: SurMusicWidget/SurMusicWidget.entitlements
         SKIP_INSTALL: YES

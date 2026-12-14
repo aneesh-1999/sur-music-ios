@@ -81,6 +81,7 @@
 
 /* Begin PBXFileReference section */
 		0377A4322074B3AB60E707D0 /* ArtworkPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkPalette.swift; sourceTree = "<group>"; };
+		05C68B7ED9AC07D22A76A7AD /* SurMusicWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SurMusicWidget.entitlements; sourceTree = "<group>"; };
 		0A9D8CB926EBEFE99D0E6BC5 /* WavySeekBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WavySeekBar.swift; sourceTree = "<group>"; };
 		0E593AFEA1EA55C55AD8BCF5 /* NowPlayingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingSheet.swift; sourceTree = "<group>"; };
 		102A34F528E4FB8E1297EAFC /* AppPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPreferences.swift; sourceTree = "<group>"; };
@@ -113,6 +114,7 @@
 		B1E1643EF99A8C2D5535BECC /* AudioPlayerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerEngine.swift; sourceTree = "<group>"; };
 		B69890D41280C5383DC33E76 /* SurMusicIOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SurMusicIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB593A8B584E6B7C3FA5F068 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		BCF4299F0FE9D308C9FE8DAD /* SurMusicIOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SurMusicIOS.entitlements; sourceTree = "<group>"; };
 		BDA46AB8D1A2B0BE752311C0 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		C6BE6FB0E700B1CED36C7C1B /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		CBE23AC4D7EDD85FEDA7A275 /* EqualizerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EqualizerSheet.swift; sourceTree = "<group>"; };
@@ -152,6 +154,7 @@
 			isa = PBXGroup;
 			children = (
 				726BF401149594B9D34AA014 /* Info.plist */,
+				05C68B7ED9AC07D22A76A7AD /* SurMusicWidget.entitlements */,
 				E88191EEE74FD3041C271A17 /* SurMusicWidget.swift */,
 			);
 			path = SurMusicWidget;
@@ -209,6 +212,7 @@
 				87959AC3B5701A21835A3315 /* Assets.xcassets */,
 				EFC12341EC1082B26F88D90C /* banner.jpeg */,
 				BB593A8B584E6B7C3FA5F068 /* Info.plist */,
+				BCF4299F0FE9D308C9FE8DAD /* SurMusicIOS.entitlements */,
 				EFFE43A56F443A875D83D58F /* SurMusicIOSApp.swift */,
 				376A0331C9845440066198DC /* Models */,
 				AF32180F334BF3CF84A9A011 /* Services */,
@@ -463,6 +467,7 @@
 		6F2C00F500A5196D059AC4E5 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = SurMusicWidget/SurMusicWidget.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SurMusicWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -485,6 +490,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = SurMusicIOS/SurMusicIOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SurMusicIOS/Info.plist;
@@ -504,6 +510,7 @@
 		8BECCC460D8D54C335EA3719 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = SurMusicWidget/SurMusicWidget.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SurMusicWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -586,6 +593,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = SurMusicIOS/SurMusicIOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SurMusicIOS/Info.plist;
