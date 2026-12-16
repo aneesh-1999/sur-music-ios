@@ -713,7 +713,7 @@ struct SettingsView: View {
                                             .foregroundStyle(.primary)
                                         Text("=")
                                             .foregroundStyle(.secondary)
-                                        Text("\"v1.1.0 (Liquid Glass)\"")
+                                        Text("\"v1.2.0 (Liquid Glass)\"")
                                             .foregroundStyle(.orange)
                                     }
                                     HStack(spacing: 6) {
@@ -741,7 +741,7 @@ struct SettingsView: View {
                             Divider().padding(.leading, 56)
                             aboutLinkRow(
                                 title: "Sur Music for macOS",
-                                subtitle: "github.com/aneesh-1999/sur-music (v1.1.0)",
+                                subtitle: "github.com/aneesh-1999/sur-music (v1.2.0)",
                                 icon: "laptopcomputer",
                                 tint: .purple,
                                 url: "https://github.com/aneesh-1999/sur-music"
