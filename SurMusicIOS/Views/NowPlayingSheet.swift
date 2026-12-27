@@ -29,6 +29,7 @@ struct NowPlayingSheet: View {
     @State private var isModeTransitioning = false
     @State private var modeTransitionTask: Task<Void, Never>?
     @State private var showEqualizer = false
+    @State private var showSleepTimer = false
     @State private var canvasURL: URL?
     @State private var palette: ArtworkPalette = .fallback
     @State private var dragOffsetY: CGFloat = 0
@@ -213,6 +214,9 @@ struct NowPlayingSheet: View {
         }
         .sheet(isPresented: $showEqualizer) {
             EqualizerSheet()
+        }
+        .sheet(isPresented: $showSleepTimer) {
+            SleepTimerSheet(player: player)
         }
         .sheet(isPresented: $showShareLyrics) {
             if let track = player.currentTrack, let lyricsResult {
@@ -676,6 +680,17 @@ struct NowPlayingSheet: View {
                 } label: {
                     Label(EqualizerEngine.shared.isEnabled ? "Equalizer (On)" : "Equalizer", systemImage: "slider.vertical.3")
                 }
+
+                Button {
+                    restartImmersiveTimer()
+                    Haptics.light()
+                    showSleepTimer = true
+                } label: {
+                    Label(
+                        player.isSleepTimerActive ? "Sleep Timer (On)" : "Sleep Timer",
+                        systemImage: player.isSleepTimerActive ? "moon.zzz.fill" : "moon.zzz"
+                    )
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: plainGlyphs ? 19 : 16, weight: .semibold))
@@ -696,6 +711,11 @@ struct NowPlayingSheet: View {
 
     private var transportControls: some View {
         VStack(spacing: 12) {
+            NowPlayingSleepTimerPill(player: player) {
+                restartImmersiveTimer()
+                Haptics.light()
+                showSleepTimer = true
+            }
             NowPlayingSeekBarRow(player: player, palette: palette)
 
             // Clean Apple Music 3-button transport (shared across Now Playing & Lyrics)

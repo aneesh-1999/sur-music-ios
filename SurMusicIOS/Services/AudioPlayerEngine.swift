@@ -192,6 +192,7 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
     private var localTimePitchPlayer: LocalTimePitchPlayer?
     private var progressTimer: Timer?
     private var sleepTimer: Timer?
+    private var sleepTimerEndDate: Date?
 
     // Online streaming playback
     private var avPlayer: AVPlayer?
@@ -545,9 +546,29 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - Sleep Timer
 
+    var isSleepTimerActive: Bool {
+        sleepTimerRemaining != nil || stopAfterCurrentTrack
+    }
+
+    var sleepTimerFormattedRemaining: String? {
+        if stopAfterCurrentTrack {
+            return "End of Track"
+        }
+        guard let remaining = sleepTimerRemaining else { return nil }
+        let total = max(0, Int(ceil(remaining)))
+        let hours = total / 3600
+        let mins = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, mins, secs)
+        }
+        return String(format: "%d:%02d", mins, secs)
+    }
+
     func setSleepTimer(minutes: Int?) {
         sleepTimer?.invalidate()
         sleepTimer = nil
+        sleepTimerEndDate = nil
         stopAfterCurrentTrack = false
 
         guard let minutes, minutes > 0 else {
@@ -555,28 +576,48 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
             return
         }
 
-        sleepTimerRemaining = TimeInterval(minutes * 60)
-        sleepTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        let endDate = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        startSleepTimer(until: endDate)
+    }
+
+    func addSleepTimerMinutes(_ extraMinutes: Int) {
+        guard extraMinutes > 0 else { return }
+        stopAfterCurrentTrack = false
+        let baseDate = sleepTimerEndDate ?? Date()
+        startSleepTimer(until: baseDate.addingTimeInterval(TimeInterval(extraMinutes * 60)))
+    }
+
+    private func startSleepTimer(until endDate: Date) {
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        sleepTimerEndDate = endDate
+        sleepTimerRemaining = max(0, endDate.timeIntervalSinceNow)
+
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, let remaining = self.sleepTimerRemaining else { return }
-                let next = remaining - 1
-                if next <= 0 {
+                guard let self, let targetEnd = self.sleepTimerEndDate else { return }
+                let remaining = targetEnd.timeIntervalSinceNow
+                if remaining <= 0 {
                     self.sleepTimer?.invalidate()
                     self.sleepTimer = nil
+                    self.sleepTimerEndDate = nil
                     self.sleepTimerRemaining = nil
                     if self.isPlaying {
                         self.togglePlayPause()
                     }
                 } else {
-                    self.sleepTimerRemaining = next
+                    self.sleepTimerRemaining = remaining
                 }
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        sleepTimer = timer
     }
 
     func setStopAfterCurrentTrack() {
         sleepTimer?.invalidate()
         sleepTimer = nil
+        sleepTimerEndDate = nil
         sleepTimerRemaining = nil
         stopAfterCurrentTrack = true
     }

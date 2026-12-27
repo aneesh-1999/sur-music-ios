@@ -27,6 +27,7 @@ struct SettingsView: View {
     @State private var palette: ArtworkPalette = .fallback
 
     @State private var showEqualizer = false
+    @State private var showSleepTimer = false
     @State private var showBackupExporter = false
     @State private var diagnosticsCopied = false
     @State private var showYouTubeSignIn = false
@@ -280,7 +281,7 @@ struct SettingsView: View {
                     }
 
                     // 3. Audio & Equalizer Section
-                    if matchesSearch("Audio & Playback", keywords: "crossfade audio equalizer eq diagnostics logs copy") {
+                    if matchesSearch("Audio & Playback", keywords: "crossfade audio equalizer eq sleep timer diagnostics logs copy") {
                         settingsSection(title: "Audio & Playback") {
                         VStack(spacing: 0) {
                             Button {
@@ -292,6 +293,22 @@ struct SettingsView: View {
                                     tint: .indigo,
                                     title: "15-Band Equalizer",
                                     trailingText: EqualizerEngine.shared.isEnabled ? "On" : "Off",
+                                    showChevron: true
+                                )
+                            }
+                            .buttonStyle(SurPressScaleButtonStyle(pressedScale: 0.98))
+
+                            Divider().padding(.leading, 56)
+
+                            Button {
+                                Haptics.light()
+                                showSleepTimer = true
+                            } label: {
+                                settingsIconRow(
+                                    icon: player.isSleepTimerActive ? "moon.zzz.fill" : "moon.zzz",
+                                    tint: .teal,
+                                    title: "Sleep Timer",
+                                    trailingText: player.sleepTimerFormattedRemaining ?? "Off",
                                     showChevron: true
                                 )
                             }
@@ -840,6 +857,9 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showEqualizer) {
             EqualizerSheet()
+        }
+        .sheet(isPresented: $showSleepTimer) {
+            SleepTimerSheet(player: player)
         }
         .fileExporter(
             isPresented: $showBackupExporter,
