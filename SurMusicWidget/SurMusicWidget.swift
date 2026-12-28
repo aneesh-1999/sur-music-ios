@@ -1,3 +1,4 @@
+import ActivityKit
 import SwiftUI
 import WidgetKit
 
@@ -280,6 +281,124 @@ struct SurQuickPicksWidget: Widget {
     }
 }
 
+// MARK: - Dynamic Island & Lock Screen Live Activity
+
+struct SurNowPlayingLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: SurPlaybackActivityAttributes.self) { context in
+            let state = context.state
+            let accent = state.accentColor
+            HStack(spacing: 12) {
+                WidgetArtworkView(fileName: state.artworkFileName, accent: accent, cornerRadius: 12)
+                    .frame(width: 52, height: 52)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.title)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(state.artist)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(1)
+                    if let lyric = state.lyricLine, !lyric.isEmpty {
+                        Text(lyric)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(accent)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                if let toggleURL = URL(string: "surmusic://toggle-play") {
+                    Link(destination: toggleURL) {
+                        Image(systemName: state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(accent)
+                    }
+                }
+            }
+            .padding(14)
+            .activityBackgroundTint(.black.opacity(0.88))
+            .activitySystemActionForegroundColor(.white)
+            .widgetURL(URL(string: "surmusic://nowplaying"))
+        } dynamicIsland: { context in
+            let state = context.state
+            let accent = state.accentColor
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    WidgetArtworkView(fileName: state.artworkFileName, accent: accent, cornerRadius: 12)
+                        .frame(width: 52, height: 52)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Image(systemName: state.isPlaying ? "waveform" : "pause.fill")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(accent)
+                        .padding(.trailing, 4)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(state.title)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(state.artist)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.7))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    HStack(spacing: 12) {
+                        if let prevURL = URL(string: "surmusic://previous") {
+                            Link(destination: prevURL) {
+                                Image(systemName: "backward.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .frame(width: 36, height: 32)
+                                    .background(.white.opacity(0.12), in: Capsule())
+                            }
+                        }
+                        if let toggleURL = URL(string: "surmusic://toggle-play") {
+                            Link(destination: toggleURL) {
+                                Label(state.isPlaying ? "Pause" : "Play", systemImage: state.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 7)
+                                    .background(accent, in: Capsule())
+                            }
+                        }
+                        if let nextURL = URL(string: "surmusic://next") {
+                            Link(destination: nextURL) {
+                                Image(systemName: "forward.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .frame(width: 36, height: 32)
+                                    .background(.white.opacity(0.12), in: Capsule())
+                            }
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+            } compactLeading: {
+                WidgetArtworkView(fileName: state.artworkFileName, accent: accent, cornerRadius: 6)
+                    .frame(width: 22, height: 22)
+            } compactTrailing: {
+                Image(systemName: state.isPlaying ? "waveform" : "music.note")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(accent)
+            } minimal: {
+                WidgetArtworkView(fileName: state.artworkFileName, accent: accent, cornerRadius: 11)
+                    .frame(width: 22, height: 22)
+            }
+            .widgetURL(URL(string: "surmusic://nowplaying"))
+        }
+    }
+}
+
 // MARK: - Bundle
 
 @main
@@ -287,5 +406,6 @@ struct SurMusicWidgetBundle: WidgetBundle {
     var body: some Widget {
         SurNowPlayingWidget()
         SurQuickPicksWidget()
+        SurNowPlayingLiveActivity()
     }
 }

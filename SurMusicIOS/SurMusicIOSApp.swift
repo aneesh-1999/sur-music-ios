@@ -48,6 +48,10 @@ struct SurMusicIOSApp: App {
         switch url.host {
         case "toggle-play":
             player.togglePlayPause()
+        case "next":
+            player.playNext()
+        case "previous":
+            player.playPrevious()
         case "play":
             let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
             let targetID = comps?.queryItems?.first(where: { $0.name == "id" })?.value

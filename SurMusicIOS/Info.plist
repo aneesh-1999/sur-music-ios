@@ -35,6 +35,8 @@
 	<string>Sur Music uses the microphone so you can search for songs and artists with your voice.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Sur Music uses speech recognition to transcribe voice searches into song and artist queries.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>

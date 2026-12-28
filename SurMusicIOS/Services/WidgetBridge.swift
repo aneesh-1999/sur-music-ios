@@ -60,6 +60,7 @@ enum SurWidgetBridge {
             )
             SurWidgetSnapshotStore.save(snapshot)
             WidgetCenter.shared.reloadAllTimelines()
+            LiveActivityManager.shared.sync(track: currentTrack, isPlaying: isPlaying)
         }
     }
 
