@@ -30,6 +30,7 @@ struct NowPlayingSheet: View {
     @State private var modeTransitionTask: Task<Void, Never>?
     @State private var showEqualizer = false
     @State private var showSleepTimer = false
+    @State private var queueSavedNotice = false
     @State private var canvasURL: URL?
     @State private var palette: ArtworkPalette = .fallback
     @State private var dragOffsetY: CGFloat = 0
@@ -1182,14 +1183,38 @@ struct NowPlayingSheet: View {
                         }
                     }
                 } header: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Continue Playing")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.white)
-                        if !current.artist.isEmpty {
-                            Text("From \(current.artist)")
-                                .font(.system(size: 16, weight: .regular))
-                                .foregroundStyle(.white.opacity(0.62))
+                    HStack(alignment: .center) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Continue Playing")
+                                .font(.system(size: 22, weight: .bold))
+                                .foregroundStyle(.white)
+                            if !current.artist.isEmpty {
+                                Text("From \(current.artist)")
+                                    .font(.system(size: 16, weight: .regular))
+                                    .foregroundStyle(.white.opacity(0.62))
+                            }
+                        }
+                        Spacer()
+                        if !player.upNext.isEmpty {
+                            Button {
+                                Haptics.selection()
+                                let allTracks = [current] + player.upNext
+                                library.saveQueueAsPlaylist(name: "\(current.title) Radio", tracks: allTracks)
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                    queueSavedNotice = true
+                                }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                                    withAnimation { queueSavedNotice = false }
+                                }
+                            } label: {
+                                Label(queueSavedNotice ? "Saved" : "Save", systemImage: queueSavedNotice ? "checkmark" : "text.badge.plus")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(.white.opacity(0.14), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.top, 4)

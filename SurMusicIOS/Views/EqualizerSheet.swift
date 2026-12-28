@@ -6,6 +6,15 @@ struct EqualizerSheet: View {
     @State private var showImportAlert = false
     @State private var importName = ""
     @State private var importText = ""
+    @State private var headphoneSearch = ""
+
+    private var filteredHeadphonePresets: [EQPreset] {
+        let q = headphoneSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return EqualizerEngine.headphonePresets }
+        return EqualizerEngine.headphonePresets.filter {
+            $0.name.lowercased().contains(q) || $0.subtitle.lowercased().contains(q)
+        }
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -203,11 +212,36 @@ struct EqualizerSheet: View {
                         presets: EqualizerEngine.soundPresets
                     )
 
-                    // Headphone Profiles
-                    presetSection(
-                        title: "Headphone Profiles",
-                        presets: EqualizerEngine.headphonePresets
-                    )
+                    // Headphone Profiles (Searchable AutoEQ Catalog)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            TextField("Search headphones (AirPods, Sony, Sennheiser...)", text: $headphoneSearch)
+                                .font(.subheadline)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            if !headphoneSearch.isEmpty {
+                                Button {
+                                    headphoneSearch = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                        presetSection(
+                            title: "Headphone AutoEQ (\(filteredHeadphonePresets.count))",
+                            presets: filteredHeadphonePresets
+                        )
+                    }
 
                     if !eq.customPresets.isEmpty {
                         presetSection(

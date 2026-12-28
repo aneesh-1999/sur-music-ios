@@ -74,11 +74,13 @@ actor LyricsService {
             async let lastWaveTask = fetchLastWaveLyrics(title: cleanTitle, artist: cleanArtist, duration: duration)
             async let exactTask = fetchExact(title: cleanTitle, artist: cleanArtist, duration: duration)
             async let searchTask = fetchSearch(query: "\(cleanTitle) \(cleanArtist)")
+            async let lyricsPlusTask = fetchLyricsPlus(title: cleanTitle, artist: cleanArtist, duration: duration)
+            async let netEaseTask = fetchNetEase(title: cleanTitle, artist: cleanArtist)
 
-            let (lastWave, exact, searched) = await (lastWaveTask, exactTask, searchTask)
+            let (lastWave, exact, searched, lyricsPlus, netEase) = await (lastWaveTask, exactTask, searchTask, lyricsPlusTask, netEaseTask)
 
             // Compare LastWave vs LRCLIB synced candidates for drift / duration fit
-            let syncedCandidates = [lastWave, exact, searched].compactMap { $0 }.filter(\.isSynced)
+            let syncedCandidates = [lastWave, lyricsPlus, exact, searched, netEase].compactMap { $0 }.filter(\.isSynced)
             if let lw = lastWave, lw.isSynced, let lrc = [exact, searched].compactMap({ $0 }).first(where: \.isSynced) {
                 let lwFirst = lw.firstLineTime ?? -1
                 let lrcFirst = lrc.firstLineTime ?? -1
@@ -98,8 +100,10 @@ actor LyricsService {
             }
 
             if let lastWave { return lastWave }
+            if let lyricsPlus { return lyricsPlus }
             if let exact { return exact }
             if let searched { return searched }
+            if let netEase { return netEase }
 
             // Title-only fallback if all lookups missed
             return await fetchSearch(query: cleanTitle)
@@ -134,6 +138,102 @@ actor LyricsService {
             }
         }
         return score
+    }
+
+    private func fetchLyricsPlus(title: String, artist: String, duration: TimeInterval) async -> LyricsResult? {
+        var comps = URLComponents(string: "https://lyricsplus.binimum.org/v2/lyrics/get")
+        var items = [
+            URLQueryItem(name: "title", value: title),
+            URLQueryItem(name: "artist", value: artist)
+        ]
+        if duration > 0 {
+            items.append(URLQueryItem(name: "duration", value: "\(Int(duration.rounded()))"))
+        }
+        comps?.queryItems = items
+        guard let url = comps?.url else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 4.5
+        req.setValue("SurMusic/1.4 (LyricsPlus)", forHTTPHeaderField: "User-Agent")
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawLines = json["lyrics"] as? [[String: Any]] else {
+            return nil
+        }
+
+        var parsed: [LyricLine] = []
+        for (idx, item) in rawLines.enumerated() {
+            let lineText = (item["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !lineText.isEmpty else { continue }
+            let startMs = (item["time"] as? Double) ?? (item["time"] as? Int).map(Double.init)
+            let lineTime = startMs.map { $0 / 1000.0 }
+
+            var words: [LyricWord] = []
+            if let syllabus = item["syllabus"] as? [[String: Any]] {
+                for (wIdx, syl) in syllabus.enumerated() {
+                    let wText = (syl["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !wText.isEmpty else { continue }
+                    let wStartMs = (syl["time"] as? Double) ?? (syl["time"] as? Int).map(Double.init) ?? (startMs ?? 0)
+                    let wDurMs = (syl["duration"] as? Double) ?? (syl["duration"] as? Int).map(Double.init) ?? 350
+                    words.append(LyricWord(id: wIdx, time: wStartMs / 1000.0, endTime: (wStartMs + max(80, wDurMs)) / 1000.0, text: wText))
+                }
+            }
+            parsed.append(LyricLine(id: idx, time: lineTime, text: lineText, words: words))
+        }
+        guard !parsed.isEmpty else { return nil }
+        let synced = parsed.contains { $0.time != nil }
+        return LyricsResult(lines: parsed, isSynced: synced, source: "LyricsPlus")
+    }
+
+    private func fetchNetEase(title: String, artist: String) async -> LyricsResult? {
+        var searchComps = URLComponents(string: "https://music.163.com/api/search/get")
+        searchComps?.queryItems = [
+            URLQueryItem(name: "s", value: "\(title) \(artist)"),
+            URLQueryItem(name: "type", value: "1"),
+            URLQueryItem(name: "limit", value: "3")
+        ]
+        guard let searchURL = searchComps?.url else { return nil }
+        var searchReq = URLRequest(url: searchURL)
+        searchReq.timeoutInterval = 4.0
+        searchReq.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+
+        guard let (searchData, searchResp) = try? await URLSession.shared.data(for: searchReq),
+              let searchHTTP = searchResp as? HTTPURLResponse,
+              (200..<300).contains(searchHTTP.statusCode),
+              let searchJSON = try? JSONSerialization.jsonObject(with: searchData) as? [String: Any],
+              let result = searchJSON["result"] as? [String: Any],
+              let songs = result["songs"] as? [[String: Any]],
+              let firstSong = songs.first,
+              let songID = firstSong["id"] as? Int else {
+            return nil
+        }
+
+        var lrcComps = URLComponents(string: "https://music.163.com/api/song/lyric")
+        lrcComps?.queryItems = [
+            URLQueryItem(name: "id", value: "\(songID)"),
+            URLQueryItem(name: "lv", value: "1"),
+            URLQueryItem(name: "yv", value: "1")
+        ]
+        guard let lrcURL = lrcComps?.url else { return nil }
+        var lrcReq = URLRequest(url: lrcURL)
+        lrcReq.timeoutInterval = 4.0
+        lrcReq.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+
+        guard let (lrcData, lrcResp) = try? await URLSession.shared.data(for: lrcReq),
+              let lrcHTTP = lrcResp as? HTTPURLResponse,
+              (200..<300).contains(lrcHTTP.statusCode),
+              let lrcJSON = try? JSONSerialization.jsonObject(with: lrcData) as? [String: Any],
+              let lrcObj = lrcJSON["lrc"] as? [String: Any],
+              let rawLRC = lrcObj["lyric"] as? String,
+              !rawLRC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+
+        let lines = parseLRC(rawLRC)
+        guard !lines.isEmpty else { return nil }
+        return LyricsResult(lines: lines, isSynced: lines.contains { $0.time != nil }, source: "NetEase")
     }
 
     private func fetchLastWaveLyrics(title: String, artist: String, duration: TimeInterval) async -> LyricsResult? {

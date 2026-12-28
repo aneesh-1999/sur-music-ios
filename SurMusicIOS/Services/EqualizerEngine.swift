@@ -46,13 +46,25 @@ final class EqualizerEngine {
 
     static let headphonePresets: [EQPreset] = [
         EQPreset(id: "hp-app2", name: "AirPods Pro 2", category: .headphone, subtitle: "Harman target compensation", gains: [1.8, 1.1, 0.5, -0.5, -1.0, -1.0, 0.0, 0.7, 1.5, 1.8, 1.6, 1.0, 1.7, 2.0, 1.5]),
+        EQPreset(id: "hp-app1", name: "AirPods Pro (1st Gen)", category: .headphone, subtitle: "Sub-bass lift & upper-mid smoothness", gains: [2.6, 1.8, 1.0, -0.4, -0.8, -0.5, 0.2, 0.6, 1.0, 1.4, 1.2, 0.6, 1.5, 2.2, 1.8]),
+        EQPreset(id: "hp-ap4", name: "AirPods 4 (ANC)", category: .headphone, subtitle: "Balanced lows & crisp vocal air", gains: [3.2, 2.2, 1.2, -0.6, -1.2, -1.0, 0.0, 0.8, 1.6, 2.0, 1.8, 1.2, 1.6, 1.8, 1.2]),
+        EQPreset(id: "hp-ap3", name: "AirPods (3rd Gen)", category: .headphone, subtitle: "Sub-bass extension & neutral mids", gains: [4.2, 3.0, 1.8, -0.4, -1.0, -0.8, 0.2, 0.8, 1.4, 1.8, 1.4, 0.8, 1.2, 1.6, 1.0]),
         EQPreset(id: "hp-apm", name: "AirPods Max", category: .headphone, subtitle: "Open-up upper mids & air", gains: [0.8, 0.0, -0.5, -1.2, -1.4, -1.0, 0.0, 0.7, 1.5, 2.5, 2.8, 2.5, 2.2, 2.2, 2.5]),
         EQPreset(id: "hp-xm5", name: "Sony WH-1000XM5", category: .headphone, subtitle: "Tame mid-bass bloat, lift detail", gains: [-1.2, -2.5, -3.5, -3.2, -2.4, -1.5, -0.2, 0.8, 2.0, 2.3, 2.3, 2.0, 2.7, 2.8, 2.5]),
+        EQPreset(id: "hp-xm4", name: "Sony WH-1000XM4", category: .headphone, subtitle: "De-bloat bass & restore vocal clarity", gains: [-1.8, -3.2, -4.0, -3.6, -2.6, -1.4, 0.2, 1.2, 2.2, 2.8, 2.6, 2.2, 2.5, 2.4, 1.8]),
         EQPreset(id: "hp-wf5", name: "Sony WF-1000XM5", category: .headphone, subtitle: "Balanced treble & vocal clarity", gains: [0.8, -0.5, -1.5, -1.8, -1.5, -1.0, 0.0, 0.8, 1.5, 2.2, 2.7, 3.0, 2.7, 2.3, 2.0]),
-        EQPreset(id: "hp-bose", name: "Bose QC Ultra", category: .headphone, subtitle: "Clean bass & smooth treble", gains: [-0.8, -1.8, -2.5, -2.2, -1.3, -0.5, 0.5, 1.1, 1.5, 1.8, 1.8, 1.5, 2.2, 2.3, 2.0]),
+        EQPreset(id: "hp-bose-ultra", name: "Bose QC Ultra", category: .headphone, subtitle: "Clean bass & smooth treble", gains: [-0.8, -1.8, -2.5, -2.2, -1.3, -0.5, 0.5, 1.1, 1.5, 1.8, 1.8, 1.5, 2.2, 2.3, 2.0]),
+        EQPreset(id: "hp-bose-qc45", name: "Bose QC45", category: .headphone, subtitle: "Tame 6kHz peak & tighten lows", gains: [0.6, -0.4, -1.2, -1.4, -0.8, 0.0, 0.6, 1.0, 1.2, 1.4, 0.6, -0.8, -2.2, -0.6, 0.8]),
         EQPreset(id: "hp-hd650", name: "Sennheiser HD 650", category: .headphone, subtitle: "Sub-bass lift & veil removal", gains: [5.0, 3.8, 2.5, 1.2, -0.5, -1.5, -0.8, -0.4, 0.0, 0.7, 1.5, 2.5, 2.8, 2.7, 2.0]),
+        EQPreset(id: "hp-hd600", name: "Sennheiser HD 600", category: .headphone, subtitle: "Deep sub-bass & studio neutrality", gains: [5.5, 4.2, 2.6, 0.8, -0.6, -1.0, -0.4, -0.2, 0.0, 0.4, -0.4, 0.6, 1.4, 1.6, 1.2]),
+        EQPreset(id: "hp-mom4", name: "Sennheiser Momentum 4", category: .headphone, subtitle: "Tighter bass & natural upper mids", gains: [-1.4, -2.4, -3.0, -2.4, -1.6, -0.8, 0.4, 1.2, 1.8, 2.0, 1.6, 1.2, 1.4, 1.6, 1.2]),
+        EQPreset(id: "hp-dt770", name: "Beyerdynamic DT 770 Pro", category: .headphone, subtitle: "Tame 8kHz sibilance & fill mids", gains: [2.2, 1.4, 0.4, -0.8, -1.2, 0.2, 1.2, 1.0, 0.6, 1.2, 1.8, 1.0, -1.6, -3.4, -1.0]),
         EQPreset(id: "hp-m50x", name: "Audio-Technica M50x", category: .headphone, subtitle: "Studio neutral Harman curve", gains: [1.8, 0.2, -1.0, -1.7, -0.8, 0.5, 1.2, 1.4, 1.0, 0.0, -0.9, -1.5, 0.2, 1.2, 1.5]),
-        EQPreset(id: "hp-beats", name: "Beats Studio Pro", category: .headphone, subtitle: "Controlled bass & crisp highs", gains: [-0.8, -1.5, -2.0, -1.7, -0.8, 0.0, 0.7, 1.1, 1.5, 1.8, 1.8, 1.5, 2.2, 2.3, 2.0])
+        EQPreset(id: "hp-beats", name: "Beats Studio Pro", category: .headphone, subtitle: "Controlled bass & crisp highs", gains: [-0.8, -1.5, -2.0, -1.7, -0.8, 0.0, 0.7, 1.1, 1.5, 1.8, 1.8, 1.5, 2.2, 2.3, 2.0]),
+        EQPreset(id: "hp-buds2pro", name: "Galaxy Buds2 Pro", category: .headphone, subtitle: "Smooth upper treble & punchy bass", gains: [0.4, 0.0, -0.4, -0.6, -0.4, 0.0, 0.4, 0.6, 0.8, 0.6, -0.4, -1.4, -1.8, -0.6, 0.4]),
+        EQPreset(id: "hp-nothing", name: "Nothing Ear (2024)", category: .headphone, subtitle: "Balanced V-shape refinement", gains: [-1.2, -1.8, -2.2, -1.8, -1.0, -0.2, 0.6, 1.2, 1.8, 2.0, 1.4, 0.8, 0.4, 0.8, 1.0]),
+        EQPreset(id: "hp-chu2", name: "Moondrop Chu II (IEM)", category: .headphone, subtitle: "Harman IEM target polish", gains: [1.0, 0.6, 0.2, -0.4, -0.6, -0.4, 0.2, 0.4, 0.6, 0.4, -0.2, -0.6, -1.0, 0.6, 1.2]),
+        EQPreset(id: "hp-hexa", name: "Truthear Hexa (IEM)", category: .headphone, subtitle: "Warm sub-bass & smooth detail", gains: [2.4, 1.8, 1.0, 0.2, -0.2, 0.0, 0.2, 0.4, 0.4, 0.0, -0.4, -0.8, -0.4, 0.6, 1.0])
     ]
 
     private enum Keys {

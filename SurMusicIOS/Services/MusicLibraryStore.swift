@@ -597,6 +597,42 @@ final class MusicLibraryStore {
         return playlist
     }
 
+    /// Saves the current playback queue (including online tracks) as a new library playlist.
+    @discardableResult
+    func saveQueueAsPlaylist(name: String, tracks queueTracks: [Track]) -> Playlist {
+        var ids: [UUID] = []
+        var seen: Set<UUID> = []
+        for track in queueTracks {
+            let resolvedID: UUID
+            if let existing = tracks.first(where: { $0.id == track.id || ($0.videoId != nil && $0.videoId == track.videoId) }) {
+                resolvedID = existing.id
+            } else {
+                tracks.append(track)
+                resolvedID = track.id
+            }
+            if seen.insert(resolvedID).inserted {
+                ids.append(resolvedID)
+            }
+        }
+        return createPlaylist(name: name, initialTrackIDs: ids)
+    }
+
+    /// Exports a playlist into standard M3U8 text format.
+    func exportPlaylistAsM3U8(_ playlist: Playlist) -> String {
+        var lines = ["#EXTM3U", "#PLAYLIST:\(playlist.name)"]
+        for tid in playlist.trackIDs {
+            guard let track = tracks.first(where: { $0.id == tid }) else { continue }
+            let dur = Int(track.duration.rounded())
+            lines.append("#EXTINF:\(dur),\(track.artist) - \(track.title)")
+            if let local = track.localFileURL {
+                lines.append(local.path)
+            } else if let vid = track.videoId {
+                lines.append("https://music.youtube.com/watch?v=\(vid)")
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
     func renamePlaylist(id: UUID, to newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
