@@ -975,36 +975,89 @@ actor LastWaveOnlineService {
         return Array(Self.parseSongRenderers(from: root).prefix(40))
     }
 
+    /// Normalizes a song title to its core base name (stripping remaster/live/acoustic/official suffixes)
+    /// so radio/autoplay doesn't queue duplicate covers or alternate versions of the same song.
+    private static func normalizedSongBaseTitle(_ title: String) -> String {
+        var s = title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        if let regex = try? NSRegularExpression(pattern: "\\s*[\\(\\[].*?[\\)\\]]", options: []) {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
+        }
+        if let dashRange = s.range(of: " - ") {
+            let suffix = s[dashRange.upperBound...].lowercased()
+            let versionWords = ["remaster", "live", "acoustic", "remix", "cover", "sped up", "slowed", "instrumental", "karaoke", "edit", "version", "radio", "official", "audio", "video", "lyrics"]
+            if versionWords.contains(where: { suffix.contains($0) }) {
+                s = String(s[..<dashRange.lowerBound])
+            }
+        }
+        if let featRange = s.range(of: " feat", options: .caseInsensitive) ?? s.range(of: " ft.", options: .caseInsensitive) {
+            s = String(s[..<featRange.lowerBound])
+        }
+        let cleaned = s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " }
+        return String(String.UnicodeScalarView(cleaned))
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func filterRadioTracks(_ candidates: [Track], seedVideoId: String, seedTitle: String) -> [Track] {
+        let seedBase = normalizedSongBaseTitle(seedTitle)
+        var seenVideoIDs: Set<String> = [seedVideoId]
+        var seenTitles: Set<String> = seedBase.count >= 3 ? [seedBase] : []
+        var filtered: [Track] = []
+
+        for track in candidates {
+            guard let vid = track.videoId, !vid.isEmpty, !seenVideoIDs.contains(vid) else { continue }
+            let base = normalizedSongBaseTitle(track.title)
+            if base.count >= 3 {
+                if seenTitles.contains(base) { continue }
+                if seedBase.count >= 4 && (base == seedBase || base.hasPrefix(seedBase + " ") || seedBase.hasPrefix(base + " ")) {
+                    continue
+                }
+                seenTitles.insert(base)
+            }
+            seenVideoIDs.insert(vid)
+            filtered.append(track)
+        }
+        return filtered
+    }
+
     /// Fetches YouTube Music "Up Next / Radio" related songs for Autoplay (matching Spotify / YT Music).
     func fetchRelatedTracks(videoId: String, artist: String, title: String) async -> [Track] {
         await ensureConfig()
         let endpoint = "\(Self.musicApi)/next?key=\(webApiKey)&prettyPrint=false"
-        let body: [String: Any] = [
-            "context": webContext(),
-            "videoId": videoId,
-            "playlistId": "RDAMVM\(videoId)",
-            "isAudioOnly": true
-        ]
 
-        if let root = try? await postJSON(
-            endpoint: endpoint,
-            body: body,
-            clientName: "WEB_REMIX",
-            clientId: "67",
-            clientVersion: webClientVersion,
-            userAgent: Self.webUserAgent
-        ) {
-            let panelTracks = Self.parsePlaylistPanelRenderers(from: root)
-                .filter { $0.videoId != videoId }
-            if !panelTracks.isEmpty {
-                return Array(panelTracks.prefix(20))
+        // 1. Primary: YouTube Music Radio (RDAMVM) with `params: wAEB` (matching LastWave-iOS & YT Music)
+        // 2. Secondary: Standard YouTube Mix Radio (RD) if RDAMVM returns empty
+        for playlistId in ["RDAMVM\(videoId)", "RD\(videoId)"] {
+            let body: [String: Any] = [
+                "context": webContext(),
+                "videoId": videoId,
+                "playlistId": playlistId,
+                "params": "wAEB",
+                "isAudioOnly": true
+            ]
+
+            if let root = try? await postJSON(
+                endpoint: endpoint,
+                body: body,
+                clientName: "WEB_REMIX",
+                clientId: "67",
+                clientVersion: webClientVersion,
+                userAgent: Self.webUserAgent
+            ) {
+                let panelTracks = Self.parsePlaylistPanelRenderers(from: root)
+                let cleaned = Self.filterRadioTracks(panelTracks, seedVideoId: videoId, seedTitle: title)
+                if !cleaned.isEmpty {
+                    return Array(cleaned.prefix(25))
+                }
             }
         }
 
-        // Fallback: search similar tracks by artist
-        let query = artist != "Unknown Artist" ? "\(artist) songs" : title
-        return ((try? await searchSongs(query: query, limit: 15)) ?? [])
-            .filter { $0.videoId != videoId }
+        // 3. Fallback: search similar tracks by artist (filtering out same-title covers/duplicates)
+        let query = artist != "Unknown Artist" ? "\(artist) mix songs" : "\(title) similar songs"
+        let searched = (try? await searchSongs(query: query, limit: 20)) ?? []
+        let cleaned = Self.filterRadioTracks(searched, seedVideoId: videoId, seedTitle: title)
+        return Array(cleaned.prefix(15))
     }
 
     /// Generates "Because You Listened To <Artist>" recommendations from recent listening history.

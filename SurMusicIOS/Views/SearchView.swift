@@ -373,7 +373,7 @@ struct SearchView: View {
                                     Button {
                                         Haptics.light()
                                         isSearchFocused = false
-                                        player.play(track: topSong, in: songs)
+                                        player.play(track: topSong, in: [topSong])
                                     } label: {
                                         HStack(spacing: 14) {
                                             ArtworkView(track: topSong, cornerRadius: 14)
@@ -484,7 +484,7 @@ struct SearchView: View {
                                         ForEach(songs) { track in
                                             TrackRowView(track: track, library: library, player: player) {
                                                 isSearchFocused = false
-                                                player.play(track: track, in: songs)
+                                                player.play(track: track, in: [track])
                                             }
                                         }
                                     }
@@ -502,7 +502,7 @@ struct SearchView: View {
                                         ForEach(videos) { track in
                                             TrackRowView(track: track, library: library, player: player) {
                                                 isSearchFocused = false
-                                                player.play(track: track, in: videos)
+                                                player.play(track: track, in: [track])
                                             }
                                         }
                                     }

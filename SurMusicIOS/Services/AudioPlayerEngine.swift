@@ -336,7 +336,8 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                 title: track.title
             )
             guard !Task.isCancelled, let self, self.currentTrack?.videoId == videoId else { return }
-            let existingIDs = Set(self.upNext.compactMap(\.videoId) + [videoId])
+            let recentHistoryIDs = Set(self.history.suffix(15).compactMap(\.videoId))
+            let existingIDs = Set(self.upNext.compactMap(\.videoId) + [videoId]).union(recentHistoryIDs)
             let fresh = related.filter {
                 guard let vid = $0.videoId else { return false }
                 return !existingIDs.contains(vid)
@@ -455,13 +456,26 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         // Autoplay related songs if playing an online track and queue ran out
         if autoPlayRelated, let current = currentTrack, let vid = current.videoId {
             isLoadingStream = true
+            let pendingRadio = relatedFetchTask
             Task { [weak self] in
+                if let pendingRadio {
+                    await pendingRadio.value
+                }
+                guard let self else { return }
+                if let next = self.upNext.first {
+                    self.upNext.removeFirst()
+                    self.history.append(current)
+                    self.startPlayback(of: next)
+                    if self.autoPlayRelated, next.isOnline, self.upNext.count < 3 {
+                        self.prefetchRelatedTracks(for: next)
+                    }
+                    return
+                }
                 let related = await LastWaveOnlineService.shared.fetchRelatedTracks(
                     videoId: vid,
                     artist: current.artist,
                     title: current.title
                 )
-                guard let self else { return }
                 if let first = related.first {
                     self.history.append(current)
                     self.upNext = Array(related.dropFirst())
