@@ -488,6 +488,7 @@ private final class TapContext {
                 }
             }
         }
+        LiveAudioAnalysisBuffer.shared.ingest(bufferList: abl, frameCount: frameCount, sampleRate: sampleRate)
         dsp.updatePeakAmplitude(peak)
     }
 

@@ -179,6 +179,8 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
 
     private(set) var sleepTimerRemaining: TimeInterval?
     var stopAfterCurrentTrack: Bool = false
+    private(set) var currentTrackAnalysis: SongMixAnalysis?
+    private(set) var activeMix: ActiveMixStatus?
 
     private(set) var upNext: [Track] = []
     private(set) var contextTracks: [Track] = []
@@ -213,6 +215,8 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
     private var outgoingAVPlayer: AVPlayer?
     private var outgoingAudioPlayer: AVAudioPlayer?
     private var crossfadeTask: Task<Void, Never>?
+    private var mixAnalysisTask: Task<Void, Never>?
+    private var plannedNextMix: (pairKey: String, plan: MixPlan)?
 
     // Remote artwork cache for Lock Screen / Dynamic Island / Apple Watch
     private var nowPlayingArtworkCache: [URL: UIImage] = [:]
@@ -721,6 +725,7 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
 
         // Pre-warm next 2 queued tracks (stream URL + AVPlayerItem asset headers + lyrics)
         prewarmUpcomingTracks()
+        analyzeTrackForMix(track)
 
         if track.isOnline, let localURL = track.localFileURL, FileManager.default.fileExists(atPath: localURL.path) {
             startLocalPlayback(of: track, fileURL: localURL)
@@ -1224,26 +1229,95 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    private func analyzeTrackForMix(_ track: Track) {
+        mixAnalysisTask?.cancel()
+        LiveAudioAnalysisBuffer.shared.reset()
+        plannedNextMix = nil
+        let trackID = track.id
+
+        mixAnalysisTask = Task { [weak self] in
+            guard let self else { return }
+            if let cached = await AutomixAnalyzer.shared.cachedAnalysis(for: track) {
+                guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
+                self.currentTrackAnalysis = cached
+            } else {
+                self.currentTrackAnalysis = nil
+                let localURL: URL? = if track.isOnline {
+                    (track.localFileURL != nil && FileManager.default.fileExists(atPath: track.localFileURL!.path)) ? track.localFileURL : nil
+                } else {
+                    track.url
+                }
+
+                if let fileURL = localURL {
+                    let analyzed = await AutomixAnalyzer.shared.analyzeLocalFile(url: fileURL, for: track)
+                    guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
+                    self.currentTrackAnalysis = analyzed
+                } else {
+                    // Online stream: let the MTAudioProcessingTap buffer ~9.5s of audio, then analyze BPM & Key
+                    for waitSec in [9.5, 6.0] {
+                        try? await Task.sleep(nanoseconds: UInt64(waitSec * 1_000_000_000))
+                        guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
+                        if let analyzed = await AutomixAnalyzer.shared.analyzeLiveBuffer(for: track) {
+                            self.currentTrackAnalysis = analyzed
+                            break
+                        }
+                    }
+                }
+            }
+
+            // Pre-analyze the next track if local/downloaded and pre-plan the upcoming transition
+            guard !Task.isCancelled, self.currentTrack?.id == trackID, let next = self.upNext.first else { return }
+            if !next.isOnline {
+                _ = await AutomixAnalyzer.shared.analyzeLocalFile(url: next.url, for: next)
+            } else if let localNext = next.localFileURL, FileManager.default.fileExists(atPath: localNext.path) {
+                _ = await AutomixAnalyzer.shared.analyzeLocalFile(url: localNext, for: next)
+            }
+            guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
+            let plan = await AutomixAnalyzer.shared.planMix(
+                from: track,
+                oldDuration: max(self.duration, track.duration),
+                to: next,
+                newDuration: next.duration,
+                automix: AppPreferences.shared.automixEnabled,
+                configuredFade: AppPreferences.shared.crossfadeSeconds
+            )
+            let pairKey = "\(AutomixAnalyzer.trackKey(for: track))->\(AutomixAnalyzer.trackKey(for: next))"
+            self.plannedNextMix = (pairKey, plan)
+        }
+    }
+
     private func checkCrossfadeTrigger(currentTime secs: TimeInterval) {
         let automix = AppPreferences.shared.automixEnabled
         let configuredFade = AppPreferences.shared.crossfadeSeconds
-        let fadeDuration = automix ? max(configuredFade, 5.0) : configuredFade
-        guard fadeDuration > 0,
+        guard (automix || configuredFade > 0),
               !isCrossfadeTriggeredForCurrentTrack,
               isPlaying,
               repeatMode != .one,
               !stopAfterCurrentTrack,
+              let current = currentTrack,
+              let next = upNext.first
+        else { return }
+
+        let pairKey = "\(AutomixAnalyzer.trackKey(for: current))->\(AutomixAnalyzer.trackKey(for: next))"
+        let preplanned = (plannedNextMix?.pairKey == pairKey) ? plannedNextMix?.plan : nil
+        let fadeDuration = preplanned?.length ?? (automix ? max(configuredFade, 6.0) : configuredFade)
+
+        guard fadeDuration > 0,
               duration > fadeDuration + 5.0,
-              secs >= duration - fadeDuration,
-              !upNext.isEmpty
+              secs >= duration - fadeDuration
         else { return }
 
         isCrossfadeTriggeredForCurrentTrack = true
         let remaining = max(2.0, duration - secs)
-        beginCrossfadeToNextTrack(fadeDuration: min(fadeDuration, remaining), smartAutomix: automix)
+        let effectiveDuration = min(fadeDuration, remaining)
+        beginCrossfadeToNextTrack(
+            fadeDuration: effectiveDuration,
+            smartAutomix: automix,
+            preplanned: preplanned
+        )
     }
 
-    private func beginCrossfadeToNextTrack(fadeDuration: TimeInterval, smartAutomix: Bool = false) {
+    private func beginCrossfadeToNextTrack(fadeDuration: TimeInterval, smartAutomix: Bool = false, preplanned: MixPlan? = nil) {
         cleanupOutgoingPlayers()
 
         // Detach observers from current player and move it to outgoing slot
@@ -1271,18 +1345,46 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
         let outStartVolume = targetPlayerVolume
         incomingFadeMultiplier = 0.0
 
+        let outgoingTrack = currentTrack
+        let outgoingDur = duration
         let next = upNext.removeFirst()
-        if let current = currentTrack {
+        if let current = outgoingTrack {
             history.append(current)
         }
+
+        let plan = preplanned ?? MixPlan(
+            length: fadeDuration,
+            tempoRatio: 1.0,
+            oldBPM: currentTrackAnalysis?.bpm,
+            newBPM: nil,
+            oldKey: currentTrackAnalysis?.key,
+            newKey: nil,
+            outcome: smartAutomix ? .unheard : .crossfade,
+            isAutomatic: smartAutomix
+        )
+        if let outgoingTrack {
+            activeMix = ActiveMixStatus(
+                plan: plan,
+                outgoing: outgoingTrack,
+                incoming: next,
+                startedAt: Date(),
+                isRunning: true
+            )
+        }
+
         startPlayback(of: next, preserveOutgoing: true)
         if autoPlayRelated, next.isOnline, upNext.count < 3 {
             prefetchRelatedTracks(for: next)
         }
 
+        let effectiveFade = max(2.0, min(plan.length, outgoingDur / 3.0))
+        let totalRuntime = plan.isBeatMatched ? (effectiveFade + MixPlan.tempoGlideSeconds) : effectiveFade
+
         crossfadeTask = Task { @MainActor [weak self] in
             let stepNs: UInt64 = 33_000_000 // ~30 fps smooth ramp
             var fadeStart: Date?
+            var cleanedOutgoing = false
+
             while !Task.isCancelled {
                 guard let self else { return }
                 if fadeStart == nil {
@@ -1291,24 +1393,54 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                         continue
                     }
                     fadeStart = Date()
+                    if let outgoingTrack {
+                        self.activeMix = ActiveMixStatus(
+                            plan: plan,
+                            outgoing: outgoingTrack,
+                            incoming: next,
+                            startedAt: fadeStart!,
+                            isRunning: true
+                        )
+                    }
+                    if plan.isBeatMatched {
+                        self.avPlayer?.currentItem?.audioTimePitchAlgorithm = .timeDomain
+                    }
                 }
+
                 let elapsed = Date().timeIntervalSince(fadeStart ?? Date())
-                let rawProgress = min(1.0, max(0.0, elapsed / fadeDuration))
-                let progress = smartAutomix
-                    ? (rawProgress * rawProgress * (3.0 - 2.0 * rawProgress))
-                    : rawProgress
-                let angle = Float(progress * (.pi / 2.0))
-                let outGain = cos(angle)
-                let inGain = sin(angle)
+                if elapsed <= effectiveFade {
+                    let rawProgress = min(1.0, max(0.0, elapsed / effectiveFade))
+                    let gains = plan.volumes(at: rawProgress)
 
-                self.outgoingAVPlayer?.volume = outStartVolume * outGain
-                self.outgoingAudioPlayer?.volume = outStartVolume * outGain
-                self.incomingFadeMultiplier = inGain
-                let activeVol = self.targetPlayerVolume * inGain
-                self.avPlayer?.volume = activeVol
-                self.audioPlayer?.volume = activeVol
+                    self.outgoingAVPlayer?.volume = outStartVolume * gains.outgoing
+                    self.outgoingAudioPlayer?.volume = outStartVolume * gains.outgoing
+                    self.incomingFadeMultiplier = gains.incoming
+                    let activeVol = self.targetPlayerVolume * gains.incoming
+                    self.avPlayer?.volume = activeVol
+                    self.audioPlayer?.volume = activeVol
+                } else if !cleanedOutgoing {
+                    cleanedOutgoing = true
+                    self.incomingFadeMultiplier = 1.0
+                    let fullVol = self.targetPlayerVolume
+                    self.avPlayer?.volume = fullVol
+                    self.audioPlayer?.volume = fullVol
+                    self.outgoingAudioPlayer?.stop()
+                    self.outgoingAudioPlayer = nil
+                    if let oldOut = self.outgoingAVPlayer {
+                        self.outgoingAVPlayer = nil
+                        oldOut.pause()
+                        oldOut.replaceCurrentItem(with: nil)
+                    }
+                }
 
-                if rawProgress >= 1.0 {
+                if plan.isBeatMatched && self.isPlaying {
+                    let targetRate = Float(plan.incomingRate(at: elapsed, baseRate: Double(self.playbackRate)))
+                    if let player = self.avPlayer, abs(player.rate - targetRate) > 0.002 {
+                        player.rate = targetRate
+                    }
+                }
+
+                if elapsed >= totalRuntime {
                     break
                 }
                 try? await Task.sleep(nanoseconds: stepNs)
@@ -1318,6 +1450,13 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
             let fullVol = self.targetPlayerVolume
             self.avPlayer?.volume = fullVol
             self.audioPlayer?.volume = fullVol
+            if plan.isBeatMatched && self.isPlaying, let player = self.avPlayer {
+                player.rate = self.playbackRate
+            }
+            if var currentMix = self.activeMix {
+                currentMix.isRunning = false
+                self.activeMix = currentMix
+            }
             self.cleanupOutgoingPlayers()
         }
     }

@@ -30,6 +30,7 @@ struct NowPlayingSheet: View {
     @State private var modeTransitionTask: Task<Void, Never>?
     @State private var showEqualizer = false
     @State private var showSleepTimer = false
+    @State private var showMixDetail = false
     @State private var queueSavedNotice = false
     @State private var canvasURL: URL?
     @State private var palette: ArtworkPalette = .fallback
@@ -218,6 +219,9 @@ struct NowPlayingSheet: View {
         }
         .sheet(isPresented: $showSleepTimer) {
             SleepTimerSheet(player: player)
+        }
+        .sheet(isPresented: $showMixDetail) {
+            MixDetailSheet(player: player)
         }
         .sheet(isPresented: $showShareLyrics) {
             if let track = player.currentTrack, let lyricsResult {
@@ -692,6 +696,14 @@ struct NowPlayingSheet: View {
                         systemImage: player.isSleepTimerActive ? "moon.zzz.fill" : "moon.zzz"
                     )
                 }
+
+                Button {
+                    restartImmersiveTimer()
+                    Haptics.light()
+                    showMixDetail = true
+                } label: {
+                    Label("Automix & BPM", systemImage: "waveform.path.ecg")
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: plainGlyphs ? 19 : 16, weight: .semibold))
@@ -712,10 +724,17 @@ struct NowPlayingSheet: View {
 
     private var transportControls: some View {
         VStack(spacing: 12) {
-            NowPlayingSleepTimerPill(player: player) {
-                restartImmersiveTimer()
-                Haptics.light()
-                showSleepTimer = true
+            HStack(spacing: 8) {
+                NowPlayingMixBadge(player: player) {
+                    restartImmersiveTimer()
+                    Haptics.light()
+                    showMixDetail = true
+                }
+                NowPlayingSleepTimerPill(player: player) {
+                    restartImmersiveTimer()
+                    Haptics.light()
+                    showSleepTimer = true
+                }
             }
             NowPlayingSeekBarRow(player: player, palette: palette)
 
