@@ -887,6 +887,8 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
     private func applyLazyAudioMixIfNeeded(to item: AVPlayerItem, trackId: Track.ID) {
         let needsDSP = EqualizerEngine.shared.isEnabled
             || AppPreferences.shared.skipSilenceEnabled
+            || AppPreferences.shared.automixEnabled
+            || currentTrackAnalysis == nil
         guard needsDSP, item.audioMix == nil else { return }
         let asset = item.asset
         Task { @MainActor [weak self, weak item] in
@@ -1253,8 +1255,8 @@ final class AudioPlayerEngine: NSObject, AVAudioPlayerDelegate {
                     guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
                     self.currentTrackAnalysis = analyzed
                 } else {
-                    // Online stream: let the MTAudioProcessingTap buffer ~9.5s of audio, then analyze BPM & Key
-                    for waitSec in [9.5, 6.0] {
+                    // Online stream: let the MTAudioProcessingTap buffer ~5s of audio, then analyze BPM & Key
+                    for waitSec in [5.5, 4.5, 6.0] {
                         try? await Task.sleep(nanoseconds: UInt64(waitSec * 1_000_000_000))
                         guard !Task.isCancelled, self.currentTrack?.id == trackID else { return }
                         if let analyzed = await AutomixAnalyzer.shared.analyzeLiveBuffer(for: track) {

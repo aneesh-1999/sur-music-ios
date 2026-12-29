@@ -228,7 +228,7 @@ final class LiveAudioAnalysisBuffer: @unchecked Sendable {
         frameCounter = fc
     }
 
-    func snapshot(minimumSeconds: Double = 7.0) -> (samples: [Float], sampleRate: Double)? {
+    func snapshot(minimumSeconds: Double = 4.5) -> (samples: [Float], sampleRate: Double)? {
         os_unfair_lock_lock(&lock)
         let count = written
         let sr = effectiveSampleRate
@@ -298,7 +298,7 @@ actor AutomixAnalyzer {
         if let existing = cache[key] {
             return existing
         }
-        guard let snap = LiveAudioAnalysisBuffer.shared.snapshot(minimumSeconds: 7.0) else {
+        guard let snap = LiveAudioAnalysisBuffer.shared.snapshot(minimumSeconds: 4.5) else {
             return nil
         }
         guard let result = Self.analyzePCM(samples: snap.samples, sampleRate: snap.sampleRate, trackKey: key) else {
@@ -472,7 +472,7 @@ actor AutomixAnalyzer {
     }
 
     private static func analyzePCM(samples: [Float], sampleRate: Double, trackKey: String) -> SongMixAnalysis? {
-        guard samples.count > Int(sampleRate * 5.0) else { return nil }
+        guard samples.count > Int(sampleRate * 4.0) else { return nil }
         var peak: Float = 0
         vDSP_maxmgv(samples, 1, &peak, vDSP_Length(samples.count))
         guard peak > 0.005 else { return nil }

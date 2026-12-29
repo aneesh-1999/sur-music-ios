@@ -9,6 +9,7 @@ struct NowPlayingMixBadge: View {
 
     var body: some View {
         let running = player.activeMix?.isRunning == true
+        let automixOn = AppPreferences.shared.automixEnabled
         let labelText: String? = {
             if running, let mix = player.activeMix {
                 if mix.plan.isBeatMatched, let bpm = mix.plan.oldBPM {
@@ -16,7 +17,13 @@ struct NowPlayingMixBadge: View {
                 }
                 return mix.plan.isAutomatic ? "Automixing..." : "Crossfading..."
             }
-            return player.currentTrackAnalysis?.badgeText
+            if let badge = player.currentTrackAnalysis?.badgeText {
+                return automixOn ? "Automix · \(badge)" : badge
+            }
+            if player.currentTrack != nil {
+                return automixOn ? "Automix" : "BPM & Mix"
+            }
+            return nil
         }()
 
         if let labelText {
