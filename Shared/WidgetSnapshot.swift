@@ -45,7 +45,36 @@ enum SurWidgetSnapshotStore {
     private static let artworkDirName = "widget_artwork"
 
     static var appGroupContainerURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
+        resolvedAppGroupIDs.lazy.compactMap {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
+        }.first
+    }
+
+    /// Discovers the active App Group ID across SideStore/AltStore (`ALTAppGroups`),
+    /// embedded provisioning profiles, and the default configured App Group.
+    private static var resolvedAppGroupIDs: [String] {
+        let own = Bundle.main.bundleURL
+        let appURL = own.pathExtension == "appex"
+            ? own.deletingLastPathComponent().deletingLastPathComponent()
+            : own
+        let altGroups = (Bundle(url: appURL)?.object(forInfoDictionaryKey: "ALTAppGroups") as? [String]) ?? []
+        let profileData = [appURL, own].lazy.compactMap {
+            try? Data(contentsOf: $0.appendingPathComponent("embedded.mobileprovision"))
+        }.first
+        let profileGroups = groupsInProvisioningProfile(profileData)
+        let all = altGroups + profileGroups + [appGroupID]
+        return all.filter { $0.hasPrefix(appGroupID) } + all.filter { !$0.hasPrefix(appGroupID) }
+    }
+
+    private static func groupsInProvisioningProfile(_ data: Data?) -> [String] {
+        guard let data,
+              let start = data.range(of: Data("<?xml".utf8))?.lowerBound,
+              let end = data.range(of: Data("</plist>".utf8), in: start..<data.endIndex)?.upperBound,
+              let plist = try? PropertyListSerialization.propertyList(from: data[start..<end], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any] else {
+            return []
+        }
+        return entitlements["com.apple.security.application-groups"] as? [String] ?? []
     }
 
     private static var snapshotURL: URL? {
